@@ -122,6 +122,15 @@ static class Check
             Assert(growth.Slots.Single(s => s.Id == 0x1B).Refs.Any(r => r.Id == 511 && r.Name == "末条引用"), "扩展511引用未读取当前工作区草稿");
             Assert(!growth.Slots.Single(s => s.Id == 0x1A).Refs.Any(r => r.Id == 511), "扩展511仍残留旧引用");
             Assert(File.ReadAllBytes(starPath).AsSpan().SequenceEqual(raw), "仅刷新引用写入了磁盘");
+            var catalog = ItemCatalog.Load(target, EngineVersion.V66);
+            Assert(catalog.Items.Any(item => item.Id == 511), "ItemCatalog 未读取扩展511");
+            var stripped = Path.Combine(Path.GetDirectoryName(source)!, "复刻版6.6山贼");
+            if (Directory.Exists(stripped))
+            {
+                var standard = ItemCatalog.Load(stripped, EngineVersion.V66);
+                Assert(!standard.Items.Any(item => item.Id >= 256), "6359字节Star不应启用扩展");
+                Assert(standard.Items.Any(item => item.Id == 254), "标准高段末项254缺失");
+            }
             Console.WriteLine("EXTENDED_REFERENCES_OK 256/511/current-draft/no-duplicates");
         }
         finally { Directory.Delete(target,true); }

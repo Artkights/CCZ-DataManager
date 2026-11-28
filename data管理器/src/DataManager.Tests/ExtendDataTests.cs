@@ -147,6 +147,11 @@ internal static class ExtendDataTests
 
     private static void CheckForge(ExtendDataService service)
     {
+        TestSupport.Assert(new ExtendForgeSlot(0, 511, 3, true).IsConsumable &&
+            new ExtendForgeSlot(0, 511, 3, true).Amount == 3,
+            "511 消耗品未按消耗品解释");
+        TestSupport.Assert(!new ExtendForgeSlot(0, 512, 3, true).IsConsumable,
+            "512 不应被识别为消耗品");
         var slots = service.GetForgeSlots(0);
         TestSupport.Assert(slots[0].ExactLevel && slots[0].Amount == 2 && slots[1].IsConsumable && slots[1].Amount == 3 &&
             !slots[2].IsMaterial && slots[2].Amount == 200 && slots[7].IsEmpty && slots[7].ItemId == 65535,

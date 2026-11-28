@@ -120,7 +120,7 @@ public sealed partial class ExtendDataEditorPanel
             _material = slot < count;
             var item = id.TryGetSelectedId(out var selected) ? selected : owner._service.ReadInt(ExtendDataCategory.Forge, owner.CurrentId, $"材料{slot + 1}ID");
             _equipment = item is >= 0 and <= 254;
-            _consumable = item is >= 256 and <= 510;
+            _consumable = item is >= 256 and <= 511;
             role.Text = $"{(_material ? "材料" : "产物")} {slot + 1}";
             exact.Enabled = _material && _equipment;
             exact.Visible = _material;

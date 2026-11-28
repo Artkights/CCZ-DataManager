@@ -92,3 +92,20 @@ public static class RangeModelCopies
         }).ToList();
     }
 }
+
+/// <summary>
+/// Geometry identity used by repair verification. Name/Source/Editable and
+/// other presentation or capability fields are deliberately excluded so a
+/// rebuilt block can be compared with its snapshot without false mismatches.
+/// </summary>
+public static class RangeBindingFingerprint
+{
+    public static string Of(RangeBinding binding) => System.Text.Json.JsonSerializer.Serialize(new
+    {
+        binding.Definition.Identity,
+        binding.Definition.Groups,
+        binding.Center,
+        binding.ExcludePrimaryTarget,
+        binding.Special
+    });
+}

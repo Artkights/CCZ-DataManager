@@ -18,6 +18,15 @@ internal static class Program
             return SelfTest.Run(args);
         }
 
+        if (args.Length >= 2 && args[0].Equals("--probe-runtime", StringComparison.OrdinalIgnoreCase))
+            return RuntimeProbeCommand(args[1]);
+
+        if (args.Length >= 2 && args[0].Equals("--probe-icons", StringComparison.OrdinalIgnoreCase))
+            return IconProbeCommand(args[1]);
+
+        if (args.Length >= 2 && args[0].Equals("--repair-runtime", StringComparison.OrdinalIgnoreCase))
+            return RuntimeRepairCommand(args);
+
         ApplicationConfiguration.Initialize();
 
         if (args.Length > 0 && args[0].Equals("--verify-palette", StringComparison.OrdinalIgnoreCase))
@@ -155,6 +164,134 @@ internal static class Program
         catch (Exception ex)
         {
             File.WriteAllText(output + ".error.txt", ex.ToString());
+            return 1;
+        }
+    }
+
+    /// <summary>Read-only runtime health JSON. Exit 2 means repair is required.</summary>
+    private static int RuntimeProbeCommand(string root)
+    {
+        try
+        {
+            var probe = RangeRuntimeHealth.Probe(root);
+            Console.WriteLine(System.Text.Json.JsonSerializer.Serialize(new
+            {
+                probe.Status,
+                probe.Summary,
+                probe.BlockStartVa,
+                probe.ManagedBindingCount,
+                probe.RequiresRepair,
+                probe.Evidence
+            }, new System.Text.Json.JsonSerializerOptions
+            {
+                WriteIndented = true,
+                Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
+                Converters = { new System.Text.Json.Serialization.JsonStringEnumConverter() }
+            }));
+            return probe.RequiresRepair ? 2 : 0;
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine("PROBE_RUNTIME_FAILED " + ex.Message);
+            return 1;
+        }
+    }
+
+    /// <summary>
+    /// Repairs a damaged runtime from an explicit reference EXE or the newest
+    /// self snapshot / transaction backup. Writes through RangeSaveTransaction.
+    /// </summary>
+    private static int RuntimeRepairCommand(string[] args)
+    {
+        try
+        {
+            string root = args[1];
+            string? reference = null;
+            var iconMode = IconFixMode.None;
+            int iconTolerance = 24;
+            for (int i = 2; i < args.Length; i++)
+            {
+                if (args[i].Equals("--reference", StringComparison.OrdinalIgnoreCase) && i + 1 < args.Length)
+                {
+                    reference = args[++i];
+                }
+                else if (args[i].Equals("--fix-icons", StringComparison.OrdinalIgnoreCase) && i + 1 < args.Length)
+                {
+                    iconMode = args[++i].ToLowerInvariant() switch
+                    {
+                        "restore" => IconFixMode.Restore,
+                        "key24" => IconFixMode.Key24,
+                        "index8" => IconFixMode.Index8,
+                        _ => IconFixMode.None
+                    };
+                }
+                else if (args[i].Equals("--tolerance", StringComparison.OrdinalIgnoreCase) &&
+                         i + 1 < args.Length && int.TryParse(args[i + 1], out int tolerance))
+                {
+                    iconTolerance = Math.Clamp(tolerance, 0, 255);
+                    i++;
+                }
+            }
+            if (iconMode == IconFixMode.Restore && reference == null)
+                throw new InvalidDataException("--fix-icons restore 需要同时提供 --reference");
+            RangeRepairReport report;
+            if (reference != null)
+            {
+                report = RangeRepairService.RepairFromReference(root, reference,
+                    iconMode: iconMode, iconTolerance: iconTolerance);
+            }
+            else
+            {
+                var source = RangeRuntimeHealth.FindRepairSources(root).FirstOrDefault();
+                if (source == null)
+                {
+                    Console.WriteLine("REPAIR_RUNTIME_FAILED 未找到可用修复源（请用 --reference 指定参考 EXE）");
+                    return 1;
+                }
+                var state = RangeRepairService.LoadState(source.Path, out string error)
+                    ?? throw new InvalidDataException(error);
+                report = RangeRepairService.RepairFromState(root, state, source.Label,
+                    iconMode: iconMode, iconTolerance: iconTolerance);
+            }
+            Console.WriteLine($"REPAIR_RUNTIME_OK {report.BackupPath}");
+            Console.WriteLine($"bindings={report.BindingCount} block=0x{report.BlockStartVa:X8} sha256={report.ExeSha256}");
+            if (report.IconSummary.Length != 0)
+                Console.WriteLine("ICON_SUMMARY " + report.IconSummary);
+            return 0;
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine("REPAIR_RUNTIME_FAILED " + ex.Message);
+            return 1;
+        }
+    }
+
+    private static int IconProbeCommand(string root)
+    {
+        try
+        {
+            string exePath = Path.Combine(Path.GetFullPath(root), "Ekd5.exe");
+            if (!File.Exists(exePath)) throw new FileNotFoundException("找不到 Ekd5.exe", exePath);
+            var icons = IconCompatibilityProbe.Probe(exePath);
+            Console.WriteLine(System.Text.Json.JsonSerializer.Serialize(new
+            {
+                Exe = exePath,
+                Icons = icons.Select(icon => new
+                {
+                    icon.Id, icon.Status, icon.Width, icon.Height, icon.BitCount,
+                    icon.TransparentIndexPixels, icon.MagentaKeyPixels, icon.Summary
+                })
+            }, new System.Text.Json.JsonSerializerOptions
+            {
+                WriteIndented = true,
+                Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
+                Converters = { new System.Text.Json.Serialization.JsonStringEnumConverter() }
+            }));
+            return 0;
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine("PROBE_ICONS_FAILED " + ex.Message);
             return 1;
         }
     }

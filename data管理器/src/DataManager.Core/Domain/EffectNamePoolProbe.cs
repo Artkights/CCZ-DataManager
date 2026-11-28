@@ -52,6 +52,8 @@ public sealed class EffectNamePoolProbe
             // 15-byte name therefore has no NUL inside the slot.
             var payload = raw[..15];
             var end = payload.IndexOf((byte)0);
+            if (end < 0 && raw[15] != 0)
+                return Failed($"特技名称槽 {id} 为15字节完整名称但尾码非零，使用数字 ID。", hash);
             if (end >= 0) payload = payload[..end];
             if (payload.Length == 0)
             {

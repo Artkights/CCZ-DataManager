@@ -7,7 +7,9 @@ public sealed record ItemRef(
     string TypeName, int EffectId, int EffectValue, bool FromStar);
 
 /// <summary>
-/// Reads Data.e5 block 1 (items 0-103) and Star.e5 (104-254) with the same
+/// Reads Data.e5 block 1 (items 0-103), the Star.e5 base rows (104-254 plus a
+/// real 255 when present) and the 256-511 Star extension when the star is
+/// complete (10200 bytes) or row 255 is a real item name, with the same
 /// category semantics as DataManager's ItemTypeService/ItemSemanticResolver:
 /// 宝物类型 at +0x11, 装备特效号 at +0x12 (file layout), 6.6 marker/effect split,
 /// and effect values at +0x16 (weapon/armor) or +0x15 (accessory).
@@ -54,16 +56,51 @@ public sealed class ItemCatalog
         var catalog = new ItemCatalog(version == EngineVersion.V66);
         string dataPath = Path.Combine(root, "Data.e5");
         if (File.Exists(dataPath))
-            catalog.ReadBlock(File.ReadAllBytes(dataPath), 0x818C, 104, star: false);
+            catalog.ReadBlock(File.ReadAllBytes(dataPath), 0x818C, 104, 0,
+                star: false);
         string starPath = Path.Combine(root, "Star.e5");
-        if (File.Exists(starPath))
-            catalog.ReadBlock(File.ReadAllBytes(starPath), 0, 151, star: true);
+        if (!File.Exists(starPath)) return catalog;
+        var star = File.ReadAllBytes(starPath);
+        int baseRows = Math.Min(151, star.Length / 25);
+        if (baseRows > 0)
+            catalog.ReadBlock(star, 0, baseRows, 104, star: true);
+        if (version != EngineVersion.V66) return catalog;
+        // A real row 255 is an item; a complete 0x27D8 star proves the
+        // 256..511 extension.  Short stars with FF-End padding stay at 254.
+        bool real255 = IsRealName(star, 3775, 15);
+        if (real255)
+            catalog.ReadBlock(star, 3775, 1, 255, star: true);
+        bool complete = star.Length >= 10200;
+        if (complete || real255)
+        {
+            int extensionRows = complete ? 256 :
+                Math.Max(0, Math.Min(256, (star.Length - 3800) / 25));
+            if (extensionRows > 0)
+                catalog.ReadBlock(star, 3800, extensionRows, 256, star: true);
+        }
         return catalog;
     }
 
-    private void ReadBlock(byte[] raw, int offset, int count, bool star)
+    private static bool IsRealName(byte[] raw, int offset, int nameLength)
     {
-        if (offset < 0 || offset + count * 25 > raw.Length) return;
+        if (offset < 0 || nameLength <= 0 ||
+            offset + nameLength > raw.Length) return false;
+        var span = raw.AsSpan(offset, nameLength);
+        int zero = span.IndexOf((byte)0);
+        if (zero >= 0) span = span[..zero];
+        string name;
+        try { name = Encoding.GetEncoding(936).GetString(span).Trim(); }
+        catch { return false; }
+        return name.Length > 0 &&
+            !name.Equals("FF-End", StringComparison.OrdinalIgnoreCase) &&
+            !name.Equals("End", StringComparison.OrdinalIgnoreCase);
+    }
+
+    private void ReadBlock(byte[] raw, int offset, int count, int beginId,
+                           bool star)
+    {
+        if (offset < 0 || count <= 0 ||
+            offset + count * 25 > raw.Length) return;
         // Profile contract: 6.4/6.5 use a 17-byte name; 6.6 stores the icon at
         // +0x0F and a 15-byte name (ccz-6.6.json items-low/items-high).
         int nameLength = _dynamic66 ? 15 : 17;
@@ -89,7 +126,7 @@ public sealed class ItemCatalog
             };
             string categoryName = CategoryName(category, type);
             string typeName = type <= 25 ? EquipmentColumns[type] : categoryName;
-            int itemId = star ? 104 + id : id;
+            int itemId = beginId + id;
             var item = new ItemRef(itemId, name, category, categoryName, typeName, effectId, effectValue, star);
             _items.Add(item);
             // 质变只作用于有成长等级的武器/防具；辅助装备与道具/消耗品使用

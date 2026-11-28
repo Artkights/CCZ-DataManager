@@ -364,7 +364,7 @@ public sealed class ExtendDataService
             var oldId = System.Buffers.Binary.BinaryPrimitives.ReadUInt16LittleEndian(original.AsSpan(30 + slot * 3, 2));
             var oldAmount = original[32 + slot * 3];
             var id = Value(idField, oldId); var amount = Value(amountField, oldAmount);
-            if (id is >= 256 and <= 510 && amount >= 128 &&
+            if (id is >= 256 and <= 511 && amount >= 128 &&
                 (id != oldId || amount != oldAmount || countChanged && slot >= original[58]))
                 throw new InvalidDataException($"材料槽 {slot + 1} 为消耗品；数量必须为 0..127，精确等级标记仅适用于装备材料。");
         }

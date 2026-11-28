@@ -801,7 +801,7 @@ public static class RangeVerification
                     uint redirected = external.ReadU32(GameBase.RangeShapeTableVa + 4);
                     external.WriteU32(slot, redirected);
                     File.WriteAllBytes(executable, external.Bytes);
-                    MustThrow<InvalidDataException>(() => { using var _ = new RangeEditSession(copy); },
+                    MustThrow<RangeRuntimeDamagedException>(() => { using var _ = new RangeEditSession(copy); },
                         "原生表槽已被外部重定向时必须拒绝旧元数据，不能显示旧图");
 
                     // A changed managed payload must also be detected by the
@@ -813,7 +813,7 @@ public static class RangeVerification
                     byte[] damaged = (byte[])intact.Clone();
                     damaged[payloadOffset] ^= 1;
                     File.WriteAllBytes(executable, damaged);
-                    MustThrow<InvalidDataException>(() => { using var _ = new RangeEditSession(copy); }, "外部改写扩展段必须拒绝，不能显示旧元数据几何");
+                    MustThrow<RangeRuntimeDamagedException>(() => { using var _ = new RangeEditSession(copy); }, "外部改写扩展段必须拒绝，不能显示旧元数据几何");
 
                     // A managed record must not override the safety state of a
                     // newly unknown native center wrapper during Load's merge.
@@ -1001,6 +1001,93 @@ public static class RangeVerification
                     Assert(RangeSaveTransaction.Hash(path) == afterHash && !File.Exists(staged) && !File.Exists(journal), "committed恢复应保留已提交新文件并清理日志");
                     Assert(RangeSaveTransaction.Hash(backup) == beforeHash, "恢复流程损坏了可追溯备份");
                 });
+                Case(baseName, "外部资源工具重建资源节后的运行时体检与一键修复", copy =>
+                {
+                    string exePath = Path.Combine(copy, "Ekd5.exe");
+                    using (var session = new RangeEditSession(copy))
+                    {
+                        var attack = session.Bindings.First(binding =>
+                            binding.Key.Kind == RangeKind.Attack && binding.Editable).Key;
+                        var pierce = session.Bindings.First(binding =>
+                            binding.Key.Kind == RangeKind.Pierce && binding.Editable).Key;
+                        Assert(session.UpdateText(attack, 0, "2,0; 1,1", out var attackError), attackError);
+                        Assert(session.UpdateText(pierce, 0, "1,0; 2,0", out var pierceError), pierceError);
+                        session.Save();
+                        Assert(session.UpdateText(attack, 0, "3,0; 1,1", out var secondError), secondError);
+                        session.Save();
+                    }
+                    byte[] healthy = File.ReadAllBytes(exePath);
+                    string expected = RuntimeFixtureFingerprint(healthy, copy);
+                    string reference = Path.Combine(copy, "Ekd5-range-reference.exe");
+                    File.WriteAllBytes(reference, healthy);
+                    // Baseline after the two setup saves: repair must not touch E5.
+                    var resourcesBefore = new[] { "Hitarea.e5", "Effarea.e5", "Spalet.e5" }
+                        .Select(name => Resource(copy, name))
+                        .Where(File.Exists)
+                        .ToDictionary(path => path, RangeSaveTransaction.Hash, StringComparer.OrdinalIgnoreCase);
+
+                    // A: the block payload is overwritten and the last section
+                    // header is restored, leaving stale hooks and pointer slots.
+                    File.WriteAllBytes(exePath, DamageRuntimeBlock(healthy, growResourceSection: false));
+                    var probe = RangeRuntimeHealth.Probe(copy);
+                    Assert(probe.Status == RangeRuntimeStatus.OrphanedBlock,
+                        $"损坏A未被识别：{probe.Status} / {probe.Summary}");
+                    Assert(probe.Evidence.Any(line => line.Contains("435CE9")), "损坏证据未包含穿透入口");
+                    MustThrow<RangeRuntimeDamagedException>(() => { using var _ = new RangeEditSession(copy); },
+                        "损坏A必须拒绝打开基底");
+                    var sources = RangeRuntimeHealth.FindRepairSources(copy);
+                    Assert(sources.Any(item => item.Kind == RangeRepairSourceKind.Snapshot), "缺少保存后自快照");
+                    Assert(sources.Any(item => item.Kind == RangeRepairSourceKind.BackupFile), "缺少含扩展区的备份");
+
+                    var snapshot = sources.First(item => item.Kind == RangeRepairSourceKind.Snapshot);
+                    var snapshotState = RangeRepairService.LoadState(snapshot.Path, out string snapshotError)
+                        ?? throw new InvalidDataException(snapshotError);
+                    RangeRepairService.RepairFromState(copy, snapshotState, snapshot.Label);
+                    Assert(Directory.GetFiles(copy, "Ekd5.exe.bak-range-*").Length > 0, "修复事务未生成备份");
+                    Assert(RangeRuntimeHealth.Probe(copy).Status == RangeRuntimeStatus.Healthy, "快照修复后运行时仍不健康");
+                    Assert(RuntimeFixtureFingerprint(File.ReadAllBytes(exePath), copy) == expected,
+                        "快照修复后范围几何不一致");
+
+                    // B: damage again and repair from a transaction backup. The
+                    // newest valid backup holds the state before the last save.
+                    File.WriteAllBytes(exePath, DamageRuntimeBlock(File.ReadAllBytes(exePath), growResourceSection: false));
+                    var backup = RangeRuntimeHealth.FindRepairSources(copy)
+                        .First(item => item.Kind == RangeRepairSourceKind.BackupFile);
+                    var backupState = RangeRepairService.LoadState(backup.Path, out string backupError)
+                        ?? throw new InvalidDataException(backupError);
+                    string backupExpected = RuntimeStateFingerprint(backupState);
+                    RangeRepairService.RepairFromState(copy, backupState, backup.Label);
+                    Assert(RangeRuntimeHealth.Probe(copy).Status == RangeRuntimeStatus.Healthy, "备份修复后运行时仍不健康");
+                    Assert(RuntimeFixtureFingerprint(File.ReadAllBytes(exePath), copy) == backupExpected,
+                        "备份修复后范围几何不一致");
+
+                    // C: emulate an icon tool that grows .rsrc before covering
+                    // the old block, then repair from a reference executable.
+                    File.WriteAllBytes(exePath, DamageRuntimeBlock(File.ReadAllBytes(exePath), growResourceSection: true));
+                    Assert(RangeRuntimeHealth.Probe(copy).Status == RangeRuntimeStatus.OrphanedBlock,
+                        "资源节增长后的损坏未被识别");
+                    RangeRepairService.RepairFromReference(copy, reference);
+                    Assert(RangeRuntimeHealth.Probe(copy).Status == RangeRuntimeStatus.Healthy, "参考EXE修复后运行时仍不健康");
+                    Assert(RuntimeFixtureFingerprint(File.ReadAllBytes(exePath), copy) == expected,
+                        "参考EXE修复后范围几何不一致");
+                    Assert(File.ReadAllBytes(reference).AsSpan().SequenceEqual(healthy), "参考EXE不应被修改");
+
+                    // D: without any trusted source the repair must refuse and
+                    // never write a partial block.
+                    if (Directory.Exists(Path.Combine(copy, ".ccz-range-recovery")))
+                        Directory.Delete(Path.Combine(copy, ".ccz-range-recovery"), recursive: true);
+                    foreach (string file in Directory.GetFiles(copy, "Ekd5.exe.bak-range-*")) File.Delete(file);
+                    File.Delete(reference);
+                    File.WriteAllBytes(exePath, DamageRuntimeBlock(File.ReadAllBytes(exePath), growResourceSection: false));
+                    Assert(!RangeRuntimeHealth.FindRepairSources(copy).Any(item =>
+                            item.Kind is RangeRepairSourceKind.Snapshot or RangeRepairSourceKind.BackupFile),
+                        "无源分支不应再报告快照或备份");
+                    MustThrow<InvalidDataException>(() => RangeRepairService.RepairFromReference(copy, reference),
+                        "参考文件不存在时必须拒绝修复");
+                    foreach (var (path, hash) in resourcesBefore)
+                        Assert(RangeSaveTransaction.Hash(path) == hash,
+                            "运行时体检与修复不应修改 E5：" + Path.GetFileName(path));
+                });
                 if (baseName == "复刻版6.6山贼")
                 {
                     Case(baseName, "仅改中心保留原生共享段、严格复读及后续共享几何编辑", copy =>
@@ -1031,7 +1118,7 @@ public static class RangeVerification
                         File.WriteAllBytes(exePath, corrupt.Bytes);
                         bool refused = false;
                         try { using var invalid = new RangeEditSession(copy); }
-                        catch (InvalidDataException) { refused = true; }
+                        catch (RangeRuntimeDamagedException) { refused = true; }
                         finally { File.WriteAllBytes(exePath, pristine); }
                         Assert(refused, "原生共享段与元数据不一致时必须拒绝读取");
                         Assert(session.UpdateText(pierceKey, 0, "1,0; 3,0", out error), error);
@@ -1112,6 +1199,70 @@ public static class RangeVerification
                     });
                 }
             }
+            // Real-file icon compatibility acceptance (skipped when the samples
+            // are not present on this machine).
+            {
+                string damaged = @"D:\Downloads\Ekd5-改图标后.exe";
+                string reference = @"D:\Downloads\Ekd5-改图标前.exe";
+                const string name = "图标兼容性体检与三种修复";
+                var timer = Stopwatch.StartNew();
+                if (!File.Exists(damaged) || !File.Exists(reference))
+                {
+                    results.Add(new("Downloads", name, true, "跳过：未找到 Downloads 样本", timer.ElapsedMilliseconds));
+                }
+                else
+                {
+                    try
+                    {
+                        string dir = Path.Combine(temporary, "icons");
+                        Directory.CreateDirectory(dir);
+                        string exe = Path.Combine(dir, "Ekd5.exe");
+                        File.Copy(damaged, exe, overwrite: true);
+                        var before = IconCompatibilityProbe.Probe(exe);
+                        Assert(before.All(icon => icon.Status == IconCompatibilityStatus.Unkeyed24bpp),
+                            "样本图标应为 Unkeyed24bpp");
+                        byte[] baseline = File.ReadAllBytes(exe);
+                        byte[]? keyed = IconRepairService.Apply(baseline, null, IconFixMode.Key24, 24,
+                            out _, out string keyError);
+                        Assert(keyed != null, "Key24 失败：" + keyError);
+                        File.WriteAllBytes(exe, keyed!);
+                        var after = IconCompatibilityProbe.Probe(exe);
+                        Assert(after.All(icon => icon.Status == IconCompatibilityStatus.Keyed24bpp &&
+                            icon.MagentaKeyPixels > 0), "Key24 后应为 Keyed24bpp");
+
+                        byte[]? indexed = IconRepairService.Apply(baseline, null, IconFixMode.Index8, 24,
+                            out _, out string indexError);
+                        Assert(indexed != null, "Index8 失败：" + indexError);
+                        string indexPath = Path.Combine(dir, "index8.exe");
+                        File.WriteAllBytes(indexPath, indexed!);
+                        var indexExe = new PeFile(indexPath);
+                        var info = ExeBitmapResource.Read(indexExe, 341, out string readError);
+                        Assert(info is { BitCount: 8 } && info.ClrUsed == 0, "Index8 输出不是 8bpp：" + readError);
+                        Assert(IconCompatibilityProbe.ProbeOne(indexExe, 341).TransparentIndexPixels > 0,
+                            "Index8 输出缺少透明索引 0 像素");
+
+                        byte[]? restored = IconRepairService.Apply(baseline, reference, IconFixMode.Restore, 24,
+                            out _, out string restoreError);
+                        Assert(restored != null, "Restore 失败：" + restoreError);
+                        string restorePath = Path.Combine(dir, "restore.exe");
+                        File.WriteAllBytes(restorePath, restored!);
+                        var restoredExe = new PeFile(restorePath);
+                        var referenceExe = new PeFile(reference);
+                        foreach (int id in IconRepairService.TargetIds)
+                        {
+                            byte[]? expected = ExeBitmapResource.ReadRaw(referenceExe, id);
+                            byte[]? actual = ExeBitmapResource.ReadRaw(restoredExe, id);
+                            Assert(expected != null && actual != null && expected.SequenceEqual(actual),
+                                $"Restore 后 RT_BITMAP {id} 与参考不一致");
+                        }
+                        results.Add(new("Downloads", name, true, "通过", timer.ElapsedMilliseconds));
+                    }
+                    catch (Exception ex)
+                    {
+                        results.Add(new("Downloads", name, false, ex.ToString(), timer.ElapsedMilliseconds));
+                    }
+                }
+            }
         }
         catch (Exception ex) { results.Add(new("全局", "验证基础设施", false, ex.ToString(), 0)); }
         finally
@@ -1168,6 +1319,63 @@ public static class RangeVerification
         }
         return minX == int.MaxValue ? (0, 0) : (maxX - minX + 1, maxY - minY + 1);
     }
+
+    /// <summary>
+    /// Reproduces an external resource editor that rebuilt the last section and
+    /// covered the appended range block: the payload is overwritten and the
+    /// section header is restored to the pre-block size, but the managed hooks
+    /// and pointer slots are deliberately left behind.
+    /// </summary>
+    private static byte[] DamageRuntimeBlock(byte[] source, bool growResourceSection)
+    {
+        byte[] image = (byte[])source.Clone();
+        var state = ManagedRangeRuntime.ReadStateFromImage("fixture", image)
+            ?? throw new InvalidDataException("测试夹具缺少范围扩展块");
+        var pe = new PeFile("Ekd5.exe", image);
+        if (!ManagedRangeRuntime.TryGetBlockRegion(pe, out int start, out int end))
+            throw new InvalidDataException("测试夹具缺少块区间");
+        for (int i = start; i < end; i++) image[i] = (byte)(0x40 + ((i * 37) & 0x3F));
+        if (!ManagedRangeRuntime.TryGetLastSectionHeaderOffset(pe, out int sectionHeader))
+            throw new InvalidDataException("测试夹具缺少末节头");
+        int peOffset = BinaryPrimitives.ReadInt32LittleEndian(image.AsSpan(0x3C));
+        int optional = peOffset + 24;
+        state.OriginalSectionHeader.AsSpan(8, 4).CopyTo(image.AsSpan(sectionHeader + 8));
+        state.OriginalSectionHeader.AsSpan(16, 4).CopyTo(image.AsSpan(sectionHeader + 16));
+        BinaryPrimitives.WriteUInt32LittleEndian(image.AsSpan(optional + 4), state.OriginalSizeOfCode);
+        BinaryPrimitives.WriteUInt32LittleEndian(image.AsSpan(optional + 8), state.OriginalInitializedSize);
+        BinaryPrimitives.WriteUInt32LittleEndian(image.AsSpan(optional + 56), state.OriginalSizeOfImage);
+        BinaryPrimitives.WriteUInt32LittleEndian(image.AsSpan(optional + 64), 0);
+        if (growResourceSection)
+        {
+            uint oldRaw = BinaryPrimitives.ReadUInt32LittleEndian(image.AsSpan(sectionHeader + 16));
+            uint newRaw = oldRaw + 0x1A00;
+            BinaryPrimitives.WriteUInt32LittleEndian(image.AsSpan(sectionHeader + 8), newRaw);
+            BinaryPrimitives.WriteUInt32LittleEndian(image.AsSpan(sectionHeader + 16), newRaw);
+            uint rawPointer = BinaryPrimitives.ReadUInt32LittleEndian(image.AsSpan(sectionHeader + 20));
+            uint virtualAddress = BinaryPrimitives.ReadUInt32LittleEndian(image.AsSpan(sectionHeader + 12));
+            int needed = checked((int)(rawPointer + newRaw));
+            if (image.Length < needed) Array.Resize(ref image, needed);
+            Array.Clear(image, checked((int)(rawPointer + oldRaw)), checked((int)(newRaw - oldRaw)));
+            uint sectionAlignment = BinaryPrimitives.ReadUInt32LittleEndian(image.AsSpan(optional + 32));
+            BinaryPrimitives.WriteUInt32LittleEndian(image.AsSpan(optional + 56),
+                (virtualAddress + newRaw + sectionAlignment - 1) / sectionAlignment * sectionAlignment);
+        }
+        return image;
+    }
+
+    private static string RuntimeFixtureFingerprint(byte[] exe, string root)
+    {
+        using var game = new GameBase(root, exe);
+        var state = ManagedRangeRuntime.ReadState(game)
+            ?? throw new InvalidDataException("测试夹具缺少扩展区");
+        return RuntimeStateFingerprint(state);
+    }
+
+    private static string RuntimeStateFingerprint(ManagedRangeRuntime.RuntimeState state) =>
+        string.Join("|", state.Bindings
+            .OrderBy(binding => binding.Key.Kind)
+            .ThenBy(binding => binding.Key.Id)
+            .Select(binding => binding.Key + "=" + RangeBindingFingerprint.Of(binding)));
 
     private static int FindBytes(byte[] data, byte[] pattern, int start, int? end = null)
     {

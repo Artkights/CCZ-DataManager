@@ -32,7 +32,7 @@ public sealed record ExtendForgeSlot(int Slot, int ItemId, int RawAmount, bool I
 {
     public bool IsEmpty => (ItemId & 255) == 255;
     public bool IsEquipment => ItemId is >= 0 and <= 254;
-    public bool IsConsumable => ItemId is >= 256 and <= 510;
+    public bool IsConsumable => ItemId is >= 256 and <= 511;
     public bool ExactLevel => IsMaterial && IsEquipment && (RawAmount & 128) != 0;
     public int Amount => IsMaterial && (IsEquipment || IsConsumable) ? RawAmount & 127 : RawAmount;
 }

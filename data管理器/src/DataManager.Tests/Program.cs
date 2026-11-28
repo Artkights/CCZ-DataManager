@@ -1,5 +1,6 @@
 ﻿﻿
 using System.Globalization;
+using DataManager.Core.Domain;
 using DataManager.Core.Scanner;
 
 namespace DataManager.Tests;
@@ -561,6 +562,16 @@ internal static class Program
                 ?? Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", "..", "..", "基底", "加强版6.5未加密版"));
             if (args.Length > 1 && args[0] is "--ui-integration" or "--ui-regression" or "--core-regression" or "--core-functional-regression" or "--migration-regression" or "--writeback-hardening")
                 basePath = Path.GetFullPath(args[1]);
+            if (args.FirstOrDefault() == "--forge-511")
+            {
+                TestSupport.Assert(new ExtendForgeSlot(0, 511, 3, true).IsConsumable &&
+                    new ExtendForgeSlot(0, 511, 3, true).Amount == 3,
+                    "511 消耗品未按消耗品解释");
+                TestSupport.Assert(!new ExtendForgeSlot(0, 512, 3, true).IsConsumable,
+                    "512 不应被识别为消耗品");
+                Console.WriteLine("FORGE_511_OK");
+                return 0;
+            }
             if (args.FirstOrDefault() == "--extend-core")
             {
                 ProjectRootLocatorTests.Run();

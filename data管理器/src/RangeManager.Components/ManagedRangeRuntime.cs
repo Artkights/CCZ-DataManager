@@ -5,6 +5,21 @@ using System.Text.Json;
 
 namespace RangeManager.App;
 
+/// <summary>Why a persisted range block could not be read/verified.</summary>
+public enum RangeBlockFailure
+{
+    None,
+    NoFooter,
+    UnsupportedVersion,
+    CorruptDirectory,
+    HashMismatch,
+    BadMetadata,
+    HeaderMismatch,
+    HookOverwritten,
+    PointerMismatch,
+    LayoutIncompatible
+}
+
 /// <summary>Versioned, mapped EXE range data. No method in this class writes a file.</summary>
 public static class ManagedRangeRuntime
 {
@@ -259,6 +274,12 @@ public static class ManagedRangeRuntime
                 throw new InvalidDataException(centerError);
         }
         var old = ReadExisting(game.Exe);
+        // A damaged executable can carry our hook/pointer footprint with no
+        // readable block. Refuse to build a fresh block on top of it; the user
+        // must repair the runtime first (or the repair service restores the
+        // hooks before calling Build).
+        if (old == null && RangeRuntimeHealth.HasManagedFootprint(game.Exe))
+            throw new RangeRuntimeDamagedException(RangeRuntimeHealth.Probe(game));
         extension ??= old?.State.Mapping is { } persisted
             ? RangeExtensionMapping.FromManaged(persisted.Values)
             : null;
@@ -1248,62 +1269,242 @@ public static class ManagedRangeRuntime
 
     private static Existing? ReadExisting(PeFile exe)
     {
-        Layout l = ReadLayout(exe.Bytes);
-        int end = checked((int)(l.Raw + l.RawSize));
-        if (end < FooterSize || end > exe.Bytes.Length) throw new InvalidDataException("PE末节边界无效");
-        int footer = end - FooterSize;
-        bool hasManagedMapping = exe.Bytes.AsSpan(footer, 8).SequenceEqual(MappingMagic);
-        if (!hasManagedMapping && !exe.Bytes.AsSpan(footer, 8).SequenceEqual(Magic)) return null;
-        if (U32(exe.Bytes, footer + 8) != 2) throw new InvalidDataException("不支持的范围扩展版本");
-        int start = checked((int)(l.Raw + U32(exe.Bytes, footer + 12)));
-        int metadata = checked((int)(l.Raw + U32(exe.Bytes, footer + 16)));
-        int length = checked((int)U32(exe.Bytes, footer + 20));
-        if (start < l.Raw || metadata < start || length <= 0 || metadata + length > footer)
-            throw new InvalidDataException("范围扩展目录损坏");
-        if (!SHA256.HashData(exe.Bytes.AsSpan(start, footer - start)).AsSpan().SequenceEqual(exe.Bytes.AsSpan(footer + 24, 32)))
-            throw new InvalidDataException("范围扩展区完整性校验失败");
-        RuntimeState state = JsonSerializer.Deserialize<RuntimeState>(exe.Bytes.AsSpan(metadata, length), Json)
-            ?? throw new InvalidDataException("范围扩展元数据为空");
-        if (state.Format != 2 || state.OriginalSectionHeader.Length != 40) throw new InvalidDataException("范围扩展头损坏");
-        int originalEnd = checked((int)(l.Raw + U32(state.OriginalSectionHeader, 16)));
-        if (U32(state.OriginalSectionHeader, 20) != l.Raw || U32(state.OriginalSectionHeader, 12) != l.Rva ||
-            originalEnd > start)
-            throw new InvalidDataException("范围扩展记录的原始 PE 节边界不匹配");
-        if (hasManagedMapping && (state.Mapping == null || state.Mapping.Format != 2))
-            throw new InvalidDataException("CCZRNG03 缺少 v2 映射元数据");
-        if (hasManagedMapping && (state.Mapping!.Values.Length != RangeExtensionMapping.ValueCount || state.Mapping.Values[0xFF] != 0xFF || state.Mapping.Values.Take(0xFF).Any(v => v == 0xFF)))
-            throw new InvalidDataException("CCZRNG03 映射元数据长度或哨兵值无效");
-        foreach (var hook in state.Hooks)
-            if (hook.Original.Length == 0 || hook.Original.Length != hook.Installed.Length ||
-                !exe.Match(hook.Address, hook.Installed))
-                throw new InvalidDataException($"范围入口0x{hook.Address:X8}已被其他修改覆盖");
-        if (hasManagedMapping && state.Mapping is { HookAddress: var mapHook } &&
-            !state.Hooks.Any(h => h.Address == mapHook))
-            throw new InvalidDataException("CCZRNG03 映射钩子未登记");
-        if (hasManagedMapping && state.Mapping is { TableAddress: var mapTable, Values: var mapValues })
+        if (TryReadExisting(exe, verifyFootprint: true, out var state, out var failure, out var detail))
         {
-            if (!exe.TryVaToOffset(mapTable, out int mapOffset) ||
-                mapOffset < start || mapOffset + mapValues.Length > footer ||
-                !exe.Bytes.AsSpan(mapOffset, mapValues.Length).SequenceEqual(mapValues))
-                throw new InvalidDataException("CCZRNG03 映射表载荷与元数据不一致");
+            Layout l = ReadLayout(exe.Bytes);
+            int end = checked((int)(l.Raw + l.RawSize));
+            int start = checked((int)(l.Raw + U32(exe.Bytes, end - FooterSize + 12)));
+            return new Existing(state!, start, end, l);
         }
-        foreach (var binding in state.Bindings.Where(IsTableDriven))
+        if (failure == RangeBlockFailure.NoFooter) return null;
+        throw new InvalidDataException(detail);
+    }
+
+    /// <summary>
+    /// Reads the persisted block. When <paramref name="verifyFootprint"/> is
+    /// false only the footer, hash and metadata are validated; hooks and
+    /// pointer slots are skipped so a block whose entry was overwritten can
+    /// still serve as a repair source.
+    /// </summary>
+    public static bool TryReadExisting(PeFile exe, bool verifyFootprint, out RuntimeState? state,
+        out RangeBlockFailure failure, out string detail)
+    {
+        state = null;
+        detail = "";
+        Layout l;
+        try { l = ReadLayout(exe.Bytes); }
+        catch (Exception ex) when (ex is InvalidDataException or ArgumentOutOfRangeException or IndexOutOfRangeException or OverflowException)
         {
-            foreach (uint slot in binding.PointerSlots)
-                if (!exe.TryVaToOffset(slot, out _) || exe.ReadU32(slot) != binding.NativePointer)
-                    throw new InvalidDataException($"{binding.Key} 的原生指针槽0x{slot:X8}已被其他修改覆盖");
-            byte[] expected = RangeShapeTable.Serialize(binding.Definition.Groups.SelectMany(g => g.Generators).ToList());
-            // A centre-only change deliberately retains its original mapped
-            // shared segment. Both that native segment and an owned payload
-            // are valid, while expansion padding and overlays remain excluded.
-            if (!exe.TryVaToOffset(binding.NativePointer, out int offset) ||
-                !FitsMappedSection(exe, binding.NativePointer, offset, expected.Length) ||
-                !((long)offset + expected.Length <= originalEnd ||
-                  offset >= start && (long)offset + expected.Length <= footer) ||
-                !exe.Bytes.AsSpan(offset, expected.Length).SequenceEqual(expected))
-                throw new InvalidDataException($"{binding.Key} 的真实生成元与扩展目录不一致");
+            failure = RangeBlockFailure.LayoutIncompatible;
+            detail = "PE 布局不满足范围扩展条件：" + ex.Message;
+            return false;
         }
-        return new Existing(state, start, end, l);
+        try
+        {
+            int end = checked((int)(l.Raw + l.RawSize));
+            if (end < FooterSize || end > exe.Bytes.Length)
+            {
+                failure = RangeBlockFailure.CorruptDirectory;
+                detail = "PE末节边界无效";
+                return false;
+            }
+            int footer = end - FooterSize;
+            bool hasManagedMapping = exe.Bytes.AsSpan(footer, 8).SequenceEqual(MappingMagic);
+            if (!hasManagedMapping && !exe.Bytes.AsSpan(footer, 8).SequenceEqual(Magic))
+            {
+                failure = RangeBlockFailure.NoFooter;
+                detail = "未找到范围扩展区 footer";
+                return false;
+            }
+            if (U32(exe.Bytes, footer + 8) != 2)
+            {
+                failure = RangeBlockFailure.UnsupportedVersion;
+                detail = "不支持的范围扩展版本";
+                return false;
+            }
+            int start = checked((int)(l.Raw + U32(exe.Bytes, footer + 12)));
+            int metadata = checked((int)(l.Raw + U32(exe.Bytes, footer + 16)));
+            int length = checked((int)U32(exe.Bytes, footer + 20));
+            if (start < l.Raw || metadata < start || length <= 0 || metadata + length > footer)
+            {
+                failure = RangeBlockFailure.CorruptDirectory;
+                detail = "范围扩展目录损坏";
+                return false;
+            }
+            if (!SHA256.HashData(exe.Bytes.AsSpan(start, footer - start)).AsSpan().SequenceEqual(exe.Bytes.AsSpan(footer + 24, 32)))
+            {
+                failure = RangeBlockFailure.HashMismatch;
+                detail = "范围扩展区完整性校验失败";
+                return false;
+            }
+            RuntimeState? parsed = JsonSerializer.Deserialize<RuntimeState>(exe.Bytes.AsSpan(metadata, length), Json);
+            if (parsed == null)
+            {
+                failure = RangeBlockFailure.BadMetadata;
+                detail = "范围扩展元数据为空";
+                return false;
+            }
+            if (parsed.Format != 2 || parsed.OriginalSectionHeader.Length != 40)
+            {
+                failure = RangeBlockFailure.BadMetadata;
+                detail = "范围扩展头损坏";
+                return false;
+            }
+            int originalEnd = checked((int)(l.Raw + U32(parsed.OriginalSectionHeader, 16)));
+            if (U32(parsed.OriginalSectionHeader, 20) != l.Raw || U32(parsed.OriginalSectionHeader, 12) != l.Rva ||
+                originalEnd > start)
+            {
+                failure = RangeBlockFailure.HeaderMismatch;
+                detail = "范围扩展记录的原始 PE 节边界不匹配";
+                return false;
+            }
+            if (hasManagedMapping && (parsed.Mapping == null || parsed.Mapping.Format != 2))
+            {
+                failure = RangeBlockFailure.BadMetadata;
+                detail = "CCZRNG03 缺少 v2 映射元数据";
+                return false;
+            }
+            if (hasManagedMapping && (parsed.Mapping!.Values.Length != RangeExtensionMapping.ValueCount || parsed.Mapping.Values[0xFF] != 0xFF || parsed.Mapping.Values.Take(0xFF).Any(v => v == 0xFF)))
+            {
+                failure = RangeBlockFailure.BadMetadata;
+                detail = "CCZRNG03 映射元数据长度或哨兵值无效";
+                return false;
+            }
+            if (verifyFootprint)
+            {
+                foreach (var hook in parsed.Hooks)
+                    if (hook.Original.Length == 0 || hook.Original.Length != hook.Installed.Length ||
+                        !exe.Match(hook.Address, hook.Installed))
+                    {
+                        failure = RangeBlockFailure.HookOverwritten;
+                        detail = $"范围入口0x{hook.Address:X8}已被其他修改覆盖";
+                        return false;
+                    }
+                if (hasManagedMapping && parsed.Mapping is { HookAddress: var mapHook } &&
+                    !parsed.Hooks.Any(h => h.Address == mapHook))
+                {
+                    failure = RangeBlockFailure.BadMetadata;
+                    detail = "CCZRNG03 映射钩子未登记";
+                    return false;
+                }
+                if (hasManagedMapping && parsed.Mapping is { TableAddress: var mapTable, Values: var mapValues })
+                {
+                    if (!exe.TryVaToOffset(mapTable, out int mapOffset) ||
+                        mapOffset < start || mapOffset + mapValues.Length > footer ||
+                        !exe.Bytes.AsSpan(mapOffset, mapValues.Length).SequenceEqual(mapValues))
+                    {
+                        failure = RangeBlockFailure.BadMetadata;
+                        detail = "CCZRNG03 映射表载荷与元数据不一致";
+                        return false;
+                    }
+                }
+                foreach (var binding in parsed.Bindings.Where(IsTableDriven))
+                {
+                    foreach (uint slot in binding.PointerSlots)
+                        if (!exe.TryVaToOffset(slot, out _) || exe.ReadU32(slot) != binding.NativePointer)
+                        {
+                            failure = RangeBlockFailure.PointerMismatch;
+                            detail = $"{binding.Key} 的原生指针槽0x{slot:X8}已被其他修改覆盖";
+                            return false;
+                        }
+                    byte[] expected = RangeShapeTable.Serialize(binding.Definition.Groups.SelectMany(g => g.Generators).ToList());
+                    // A centre-only change deliberately retains its original mapped
+                    // shared segment. Both that native segment and an owned payload
+                    // are valid, while expansion padding and overlays remain excluded.
+                    if (!exe.TryVaToOffset(binding.NativePointer, out int offset) ||
+                        !FitsMappedSection(exe, binding.NativePointer, offset, expected.Length) ||
+                        !((long)offset + expected.Length <= originalEnd ||
+                          offset >= start && (long)offset + expected.Length <= footer) ||
+                        !exe.Bytes.AsSpan(offset, expected.Length).SequenceEqual(expected))
+                    {
+                        failure = RangeBlockFailure.PointerMismatch;
+                        detail = $"{binding.Key} 的真实生成元与扩展目录不一致";
+                        return false;
+                    }
+                }
+            }
+            state = parsed;
+            failure = RangeBlockFailure.None;
+            return true;
+        }
+        catch (Exception ex) when (ex is InvalidDataException or ArgumentOutOfRangeException or IndexOutOfRangeException or OverflowException)
+        {
+            failure = RangeBlockFailure.CorruptDirectory;
+            detail = "范围扩展区读取失败：" + ex.Message;
+            return false;
+        }
+    }
+
+    /// <summary>Reads a block from an in-memory image; strict first, then metadata-only.</summary>
+    public static RuntimeState? ReadStateFromImage(string label, byte[] image)
+    {
+        try
+        {
+            var exe = new PeFile(label, image);
+            if (TryReadExisting(exe, verifyFootprint: true, out var state, out _, out _) && state != null) return state;
+            if (TryReadExisting(exe, verifyFootprint: false, out state, out _, out _) && state != null) return state;
+            return null;
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
+    /// <summary>File offsets of the appended block when a valid footer is present.</summary>
+    public static bool TryGetBlockRegion(PeFile exe, out int start, out int end)
+    {
+        start = 0;
+        end = 0;
+        try
+        {
+            Layout l = ReadLayout(exe.Bytes);
+            int rawEnd = checked((int)(l.Raw + l.RawSize));
+            if (rawEnd < FooterSize || rawEnd > exe.Bytes.Length) return false;
+            int footer = rawEnd - FooterSize;
+            bool hasMagic = exe.Bytes.AsSpan(footer, 8).SequenceEqual(Magic) ||
+                            exe.Bytes.AsSpan(footer, 8).SequenceEqual(MappingMagic);
+            if (!hasMagic) return false;
+            int block = checked((int)(l.Raw + U32(exe.Bytes, footer + 12)));
+            if (block < l.Raw || block >= rawEnd) return false;
+            start = block;
+            end = rawEnd;
+            return true;
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    /// <summary>File offset of the final section header (diagnostics/tests).</summary>
+    public static bool TryGetLastSectionHeaderOffset(PeFile exe, out int offset)
+    {
+        offset = 0;
+        try
+        {
+            int pe = checked((int)U32(exe.Bytes, 0x3C));
+            int count = BinaryPrimitives.ReadUInt16LittleEndian(exe.Bytes.AsSpan(pe + 6));
+            if (count <= 0) return false;
+            int optionalSize = BinaryPrimitives.ReadUInt16LittleEndian(exe.Bytes.AsSpan(pe + 20));
+            offset = checked(pe + 24 + optionalSize + (count - 1) * 40);
+            return offset + 40 <= exe.Bytes.Length;
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    /// <summary>Decodes an installed E9 jump target at a known entry.</summary>
+    public static bool TryGetHookTarget(PeFile exe, uint entry, out uint target)
+    {
+        target = 0;
+        if (!exe.TryVaToOffset(entry, out int offset) || offset + 5 > exe.Bytes.Length) return false;
+        if (exe.Bytes[offset] != 0xE9) return false;
+        int relative = BinaryPrimitives.ReadInt32LittleEndian(exe.Bytes.AsSpan(offset + 1, 4));
+        target = unchecked(entry + 5 + (uint)relative);
+        return true;
     }
 
     private static byte[] RemoveOldBlock(PeFile exe, Existing? old)

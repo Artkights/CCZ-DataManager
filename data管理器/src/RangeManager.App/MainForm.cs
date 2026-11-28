@@ -54,6 +54,8 @@ public sealed class MainForm : Form
         file.DropDownItems.Add("保存全部修改", null, (_, _) => SaveAll());
         file.DropDownItems.Add("重新载入", null, (_, _) => ReloadBase());
         file.DropDownItems.Add(new ToolStripSeparator());
+        file.DropDownItems.Add("运行时体检与修复…", null, (_, _) => ShowRuntimeRepair());
+        file.DropDownItems.Add(new ToolStripSeparator());
         file.DropDownItems.Add("退出", null, (_, _) => Close());
         var edit = new ToolStripMenuItem("编辑");
         edit.DropDownItems.Add("撤回", null, (_, _) => Undo());
@@ -70,6 +72,7 @@ public sealed class MainForm : Form
         var toolbar = ManagerUiStyle.CreateToolbar();
         toolbar.Controls.AddRange([_save, _undo, _redo,
             ManagerUiStyle.CreateButton("重新扫描", (_, _) => ReloadBase()),
+            ManagerUiStyle.CreateButton("运行时修复", (_, _) => ShowRuntimeRepair()),
             ManagerUiStyle.CreateButton("诊断详情", (_, _) => ShowDiagnostics()),
             ManagerUiStyle.CreateButton("打开基底", (_, _) => OpenBaseDialog())]);
         _save.Click += (_, _) => SaveAll();
@@ -113,20 +116,91 @@ public sealed class MainForm : Form
     {
         try
         {
-            var next = new RangeEditSession(root);
-            var previous = _session;
-            if (previous != null) previous.Changed -= SessionChanged;
-            _session = next;
-            _session.Changed += SessionChanged;
-            _management.Bind(next);
-            previous?.Dispose();
+            if (!EnsureRuntimeHealthy(root)) return;
+            SwapSession(new RangeEditSession(root));
             RefreshState();
+        }
+        catch (RangeRuntimeDamagedException ex)
+        {
+            if (!ShowRepairDialog(root, ex.Probe))
+            {
+                _status.Text = "运行时需要修复，已取消打开";
+                return;
+            }
+            try
+            {
+                SwapSession(new RangeEditSession(root));
+                RefreshState();
+            }
+            catch (Exception retry)
+            {
+                _status.Text = "打开基底失败：" + retry.Message;
+                if (!silent) MessageBox.Show(this, retry.Message, "打开基底失败",
+                    MessageBoxButtons.OK, MessageBoxIcon.Error);
+            }
         }
         catch (Exception ex)
         {
             _status.Text = "打开基底失败：" + ex.Message;
-            if (!silent) MessageBox.Show(this, ex.Message, "打开基底失败", MessageBoxButtons.OK, MessageBoxIcon.Error);
+            if (!silent) MessageBox.Show(this, ex.Message, "打开基底失败",
+                MessageBoxButtons.OK, MessageBoxIcon.Error);
         }
+    }
+
+    private void SwapSession(RangeEditSession next)
+    {
+        var previous = _session;
+        if (previous != null) previous.Changed -= SessionChanged;
+        _session = next;
+        _session.Changed += SessionChanged;
+        _management.Bind(next);
+        previous?.Dispose();
+    }
+
+    private bool EnsureRuntimeHealthy(string root)
+    {
+        RangeRuntimeProbe probe;
+        try
+        {
+            probe = RangeRuntimeHealth.Probe(root);
+        }
+        catch (Exception ex)
+        {
+            _status.Text = "运行时体检失败：" + ex.Message;
+            return false;
+        }
+        return !probe.RequiresRepair || ShowRepairDialog(root, probe);
+    }
+
+    private bool ShowRepairDialog(string root, RangeRuntimeProbe probe)
+    {
+        using var dialog = new RangeRepairDialog(root, probe);
+        bool repaired = dialog.ShowDialog(this) == DialogResult.OK;
+        if (repaired) _status.Text = "范围运行时已修复 · " + root;
+        return repaired;
+    }
+
+    private void ShowRuntimeRepair()
+    {
+        string? root = _session?.Game.RootPath;
+        if (root == null)
+        {
+            OpenBaseDialog();
+            return;
+        }
+        RangeRuntimeProbe probe;
+        try
+        {
+            probe = RangeRuntimeHealth.Probe(root);
+        }
+        catch (Exception ex)
+        {
+            MessageBox.Show(this, ex.Message, "运行时体检失败", MessageBoxButtons.OK, MessageBoxIcon.Error);
+            return;
+        }
+        using var dialog = new RangeRepairDialog(root, probe);
+        dialog.ShowDialog(this);
+        if (dialog.Repaired) LoadBase(root);
     }
 
     private void SessionChanged(object? sender, EventArgs e) => RefreshState();
@@ -137,8 +211,17 @@ public sealed class MainForm : Form
         _undo.Enabled = _session?.CanUndo == true;
         _redo.Enabled = _session?.CanRedo == true;
         _dirty.Text = _session?.IsDirty == true ? "存在未保存修改" : "无未保存修改";
-        _status.Text = _session == null ? "未打开基底" : $"基底 {_session.Game.VersionText}  ·  {_session.Game.RootPath}";
+        _status.Text = _session == null
+            ? "未打开基底"
+            : $"基底 {_session.Game.VersionText}  ·  {_session.Game.RootPath}  ·  运行时 {RuntimeStatusText(_session.RuntimeProbe)}";
     }
+
+    private static string RuntimeStatusText(RangeRuntimeProbe? probe) => probe?.Status switch
+    {
+        RangeRuntimeStatus.Healthy => "正常",
+        null => "未体检",
+        _ => "需修复"
+    };
 
     private bool SaveAll(bool silent = false)
     {

@@ -35,6 +35,8 @@ public sealed class RangeEditSession : IDisposable
     public bool CanUndo => _undo.Count > 0;
     public bool CanRedo => _redo.Count > 0;
     public bool IsDirty => _bindings.Any(b => b.IsModified) || _text.Values.Any(t => t.Error != null) || _extension.IsDirty;
+    public RangeRuntimeProbe? RuntimeProbe { get; private set; }
+    public string? LastSnapshotWarning { get; private set; }
     public event EventHandler? Changed;
 
     public RangeEditSession(string root, byte[]? executableImage = null, bool recoverStandaloneTransaction = true)
@@ -48,8 +50,18 @@ public sealed class RangeEditSession : IDisposable
         _loadRevision++;
         Interlocked.Increment(ref _draftRevision);
         LastValidationFailure = null;
+        // Probe before taking over Game so a damaged executable leaves the
+        // existing session untouched; the UI catches this and offers repair.
+        var nextGame = new GameBase(root, executableImage);
+        var probe = RangeRuntimeHealth.Probe(nextGame);
+        if (probe.RequiresRepair)
+        {
+            nextGame.Dispose();
+            throw new RangeRuntimeDamagedException(probe);
+        }
         Game?.Dispose();
-        Game = new GameBase(root, executableImage);
+        Game = nextGame;
+        RuntimeProbe = probe;
         _previewImages?.Dispose();
         _previewImages = new E5RangeImages(root);
         _extension = RangeExtensionMapping.Read(Game);
@@ -468,7 +480,30 @@ public sealed class RangeEditSession : IDisposable
         var candidate = PrepareSaveCandidate();
         string root = Game.RootPath;
         RangeSaveTransaction.Commit(root, candidate.Files, candidate.ExpectedHashes);
+        TryWriteSnapshot(candidate);
         AcceptSaved();
+    }
+
+    /// <summary>
+    /// Records the successful-save block so a later external overwrite of the
+    /// executable can be repaired exactly. Failures never block the save.
+    /// </summary>
+    private void TryWriteSnapshot(RangeSaveCandidate candidate)
+    {
+        try
+        {
+            byte[] exe = candidate.Files.TryGetValue(candidate.ExecutablePath, out var bytes)
+                ? bytes : candidate.Executable;
+            using var game = new GameBase(candidate.RootPath, exe);
+            var state = ManagedRangeRuntime.ReadState(game);
+            LastSnapshotWarning = state != null && RangeRuntimeSnapshotStore.TrySave(candidate.RootPath, exe, state)
+                ? null
+                : "保存后恢复快照写入失败";
+        }
+        catch (Exception ex)
+        {
+            LastSnapshotWarning = "保存后恢复快照失败：" + ex.Message;
+        }
     }
 
     /// <summary>
@@ -482,6 +517,7 @@ public sealed class RangeEditSession : IDisposable
         if (!force && !ManagedRangeRuntime.NeedsHandlerRebuild(Game) && !IsDirty) return false;
         var candidate = PrepareSaveCandidate();
         RangeSaveTransaction.Commit(Game.RootPath, candidate.Files, candidate.ExpectedHashes);
+        TryWriteSnapshot(candidate);
         ReloadFromDisk();
         return true;
     }
@@ -600,6 +636,18 @@ public sealed class RangeEditSession : IDisposable
         {
             var text = new StringBuilder();
             text.AppendLine($"基底：{Game.RootPath}\n版本：{Game.VersionText}\nEXE SHA256：{Game.Exe.DiskSha256}");
+            if (RuntimeProbe != null)
+            {
+                text.AppendLine($"运行时体检：{RuntimeProbe.Status} — {RuntimeProbe.Summary}");
+                foreach (string line in RuntimeProbe.Evidence) text.AppendLine("  " + line);
+            }
+            foreach (var icon in IconCompatibilityProbe.Probe(Game.Exe))
+                text.AppendLine($"图标 {icon.Id}：{icon.Summary}");
+            var snapshots = RangeRuntimeSnapshotStore.Enumerate(Game.RootPath);
+            text.AppendLine(snapshots.Count == 0
+                ? "恢复快照：无"
+                : $"恢复快照：{snapshots.Count} 份，最近 {snapshots[0].CreatedUtc.ToLocalTime():yyyy-MM-dd HH:mm:ss}");
+            if (LastSnapshotWarning != null) text.AppendLine(LastSnapshotWarning);
             foreach (var kind in Enum.GetValues<RangeKind>())
                 text.AppendLine($"{kind}：{_bindings.Count(b => b.Key.Kind == kind)} 项，其中扩展 {_bindings.Count(b => b.Key.Kind == kind && b.IsManaged)} 项");
             foreach (var kind in Enum.GetValues<RangeKind>())
