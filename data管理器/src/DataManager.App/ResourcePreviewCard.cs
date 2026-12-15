@@ -1,12 +1,19 @@
 ﻿using ImageManager.Core;
 using DataManager.Images;
+using Ccz.ManagerUi;
+using System.Drawing.Imaging;
+using System.Runtime.InteropServices;
 
 namespace DataManager.App;
 
 /// <summary>A persistent preview viewport. Selection changes only restart a different resource request.</summary>
 internal sealed class ResourcePreviewCard : Panel
 {
-    private readonly Panel _body = new() { Dock = DockStyle.Fill, BackColor = SystemColors.Control, Margin = Padding.Empty };
+    // 预览底色由 SystemColors.Control（冷灰）改为粉白令牌的 ResourcePreviewFill：
+    // 兵种页「无对应图」的纯黑/冷灰方块在 #FAF7F9 画布上刺眼且像报错。
+    // 这里只改控件底色，不动 DataManager.Images 解码层——交接包 BUG-05 的 #F700FF
+    // 洋红剥离需要解码器源码（未随包提供），贸然在显示层处理会误伤人物头像的合法洋红像素。
+    private readonly Panel _body = new() { Dock = DockStyle.Fill, BackColor = ManagerUiPalette.ResourcePreviewFill, Margin = Padding.Empty };
     private readonly PictureBox _picture = new() { SizeMode = PictureBoxSizeMode.Zoom, Margin = Padding.Empty };
     private readonly Label _state = new() { Dock = DockStyle.Bottom, TextAlign = ContentAlignment.MiddleCenter, AutoEllipsis = true, Visible = false };
     private readonly System.Windows.Forms.Timer _timer = new();
@@ -151,7 +158,7 @@ internal sealed class ResourcePreviewCard : Panel
     {
         ReleaseOwnedPixels(); _animation = ready;
         _frameIndex = Math.Clamp(absoluteFrame - ready.WindowStart, 0, Math.Max(0, ready.Frames.Count - 1));
-        _picture.Image = ready.Frames.Count == 0 ? null : ready.Frames[_frameIndex]; ArrangePicture();
+        SetFrame(ready.Frames.Count == 0 ? null : ready.Frames[_frameIndex]); ArrangePicture();
         _pixelLease = ImageResourceCoordinator.Shared.RegisterPixels(ready.PixelBytes, "business-preview", () =>
         {
             void Reclaim() { if (!_released && ReferenceEquals(_animation, ready)) SuspendPreview(); }
@@ -162,9 +169,53 @@ internal sealed class ResourcePreviewCard : Panel
         ImageResourceCoordinator.Shared.TrimPixels();
     }
 
+    private Image? _displayImage;
+
+    private void SetFrame(Image? frame)
+    {
+        _picture.Image = null;
+        var previous = _displayImage;
+        _displayImage = null;
+        previous?.Dispose();
+        if (frame == null) return;
+        var display = ToTransparent(frame);
+        if (!ReferenceEquals(display, frame)) _displayImage = display;
+        _picture.Image = display;
+    }
+
+    /// <summary>把 6.5 的透明色键 #F700FF 在显示副本上置为透明，绝不修改缓存/租约原始像素。</summary>
+    private static Image ToTransparent(Image source)
+    {
+        if (source.Width <= 0 || source.Height <= 0) return source;
+        var rect = new Rectangle(0, 0, source.Width, source.Height);
+        var argb = new Bitmap(source.Width, source.Height, PixelFormat.Format32bppArgb);
+        using (var graphics = Graphics.FromImage(argb))
+        {
+            graphics.CompositingMode = System.Drawing.Drawing2D.CompositingMode.SourceCopy;
+            graphics.DrawImage(source, rect);
+        }
+        var data = argb.LockBits(rect, ImageLockMode.ReadWrite, PixelFormat.Format32bppArgb);
+        var found = false;
+        try
+        {
+            var bytes = new byte[data.Stride * argb.Height];
+            Marshal.Copy(data.Scan0, bytes, 0, bytes.Length);
+            for (var index = 0; index + 3 < bytes.Length; index += 4)
+                if (bytes[index] == 247 && bytes[index + 1] == 0 && bytes[index + 2] == 255)
+                {
+                    bytes[index + 3] = 0;
+                    found = true;
+                }
+            if (found) Marshal.Copy(bytes, 0, data.Scan0, bytes.Length);
+        }
+        finally { argb.UnlockBits(data); }
+        if (!found) { argb.Dispose(); return source; }
+        return argb;
+    }
+
     private void ReleaseOwnedPixels()
     {
-        _picture.Image = null; _pixelLease?.Dispose(); _pixelLease = null;
+        _picture.Image = null; _displayImage?.Dispose(); _displayImage = null; _pixelLease?.Dispose(); _pixelLease = null;
         _animation?.Dispose(); _animation = null;
     }
 
@@ -200,7 +251,7 @@ internal sealed class ResourcePreviewCard : Panel
         _pixelLease?.Touch();
         var next = (animation.WindowStart + _frameIndex + 1) % animation.TotalFrameCount;
         if (next >= animation.WindowStart && next < animation.WindowStart + animation.Frames.Count)
-        { _frameIndex = next - animation.WindowStart; _picture.Image = animation.Frames[_frameIndex]; ArrangePicture(); return; }
+        { _frameIndex = next - animation.WindowStart; SetFrame(animation.Frames[_frameIndex]); ArrangePicture(); return; }
         if (animation.LoadWindowAsync == null) return;
         _windowLoading = true; var generation = _generation;
         var token = _cancellation?.Token ?? CancellationToken.None;

@@ -248,6 +248,8 @@ public sealed partial class BusinessEditorPanel : UserControl, IEditorViewLifecy
     public event EventHandler? PendingChangesChanged;
     public event EventHandler? SaveRequested;
     public event Action<int, int, int>? SImageLocationRequested;
+    public event Action<int, int>? JobImageLocationRequested;
+    public event Action<int>? HalfBodyImageLocationRequested;
     public event Action<string, int, int>? PersonImageLocationRequested;
     public event EventHandler? ExtendCategoryChanged;
     public TabControl DetailTabs => _kind == BusinessPageKind.ExtendData && _extendEditor != null ? _extendEditor.DetailTabs : _tabs;

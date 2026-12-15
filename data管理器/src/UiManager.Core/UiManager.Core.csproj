@@ -1,0 +1,13 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <LangVersion>latest</LangVersion>
+    <AssemblyName>UiManager.Core</AssemblyName>
+    <RootNamespace>UiManager.Core</RootNamespace>
+  </PropertyGroup>
+  <ItemGroup>
+    <EmbeddedResource Include="..\..\config\ui-scenes\*.json" LogicalName="ui-scenes/%(Filename)%(Extension)" />
+  </ItemGroup>
+</Project>

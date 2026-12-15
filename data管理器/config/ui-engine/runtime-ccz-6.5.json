@@ -1,0 +1,1471 @@
+{
+  "schemaVersion": 1,
+  "profile": "ccz-6.5",
+  "exePath": "F:\\从0开始的AI制作曹操传MOD\\曹操传加强版6.5（未加密）\\基底\\加强版6.5未加密版\\加强版6.5未加密版\\Ekd5.exe",
+  "exeSha256": "CB8B0F445766C6BC5BADC816647A8B7EA09A1A6E9588A08409929AB28005E830",
+  "baselineSha256": "5BDC78F864340D987F5E354807EBB172652D4AEFEE3D2A61F82C3A20376B5DC9",
+  "exePatched": true,
+  "exeLength": 1213440,
+  "scannerVersion": "ui-engine-runtime/1",
+  "generatedAt": "2026-12-07 21:10:28",
+  "dialogs": [
+    {
+      "key": "166",
+      "id": 166,
+      "displayName": "武将情报",
+      "templateVerified": true,
+      "x": 360,
+      "y": 10,
+      "cx": 318,
+      "cy": 272,
+      "dsCenter": false,
+      "controlCount": 48,
+      "invocations": [
+        {
+          "api": "CreateDialogParamA",
+          "modal": false,
+          "siteRva": "0x079B90",
+          "hostFunction": "fn_079B59",
+          "dlgProcVa": "0x479164",
+          "parentVa": "[0x4B6A60]",
+          "initParam": "[0x4B6A68]",
+          "resolution": "direct",
+          "evidence": [
+            "site 0x079B90"
+          ],
+          "rawArgs": [
+            "[0x4B6A60]",
+            "0xA6",
+            "[0x4B6A68]",
+            "0x479164",
+            "0x0"
+          ]
+        }
+      ],
+      "primaryDlgProcVa": "0x479164",
+      "anyModal": false,
+      "anyModeless": true
+    },
+    {
+      "key": "167",
+      "id": 167,
+      "displayName": "物品信息",
+      "templateVerified": true,
+      "x": 270,
+      "y": 400,
+      "cx": 352,
+      "cy": 267,
+      "dsCenter": false,
+      "controlCount": 19,
+      "invocations": [
+        {
+          "api": "DialogBoxParamA",
+          "modal": true,
+          "siteRva": "0x06D0AD",
+          "hostFunction": "fn_06D098",
+          "dlgProcVa": "0x46D0F8",
+          "parentVa": "[0x4B6A60]",
+          "resolution": "caller-walk",
+          "evidence": [
+            "site 0x06D0AD",
+            "caller 0x00BEEC"
+          ],
+          "rawArgs": [
+            "0xA7",
+            "[0x]"
+          ]
+        }
+      ],
+      "primaryDlgProcVa": "0x46D0F8",
+      "anyModal": true,
+      "anyModeless": false
+    },
+    {
+      "key": "178",
+      "id": 178,
+      "displayName": "对话框 178",
+      "templateVerified": true,
+      "x": 1,
+      "y": 25,
+      "cx": 128,
+      "cy": 175,
+      "dsCenter": false,
+      "controlCount": 0,
+      "invocations": [
+        {
+          "api": "DialogBoxParamA",
+          "modal": true,
+          "siteRva": "0x018F50",
+          "hostFunction": "fn_018F05",
+          "dlgProcVa": "0x420700",
+          "parentVa": "[0x4B6A60]",
+          "initParam": "[0x4B6A68]",
+          "resolution": "reachability",
+          "evidence": [
+            "imm 0xB2 @0x018F3C",
+            "site 0x018F50"
+          ],
+          "rawArgs": [
+            "[0x4B6A60]",
+            "0x14A",
+            "[0x4B6A68]",
+            "0x420700",
+            "EBP"
+          ]
+        }
+      ],
+      "primaryDlgProcVa": "0x420700",
+      "anyModal": true,
+      "anyModeless": false
+    },
+    {
+      "key": "179",
+      "id": 179,
+      "displayName": "装备页",
+      "templateVerified": true,
+      "x": 1,
+      "y": 15,
+      "cx": 122,
+      "cy": 228,
+      "dsCenter": false,
+      "controlCount": 23,
+      "invocations": [],
+      "anyModal": false,
+      "anyModeless": false
+    },
+    {
+      "key": "186",
+      "id": 186,
+      "displayName": "部队情报一览",
+      "templateVerified": true,
+      "x": 0,
+      "y": 0,
+      "cx": 383,
+      "cy": 220,
+      "dsCenter": true,
+      "controlCount": 4,
+      "invocations": [
+        {
+          "api": "DialogBoxParamA",
+          "modal": true,
+          "siteRva": "0x07AFC9",
+          "hostFunction": "fn_07AF8A",
+          "dlgProcVa": "0x47AEA6",
+          "parentVa": "[0x4B6A60]",
+          "resolution": "direct",
+          "evidence": [
+            "site 0x07AFC9"
+          ],
+          "rawArgs": [
+            "[0x4B6A60]",
+            "0xBA",
+            "EAX",
+            "0x47AEA6",
+            "ECX"
+          ]
+        }
+      ],
+      "primaryDlgProcVa": "0x47AEA6",
+      "anyModal": true,
+      "anyModeless": false
+    },
+    {
+      "key": "193",
+      "id": 193,
+      "displayName": "标题提示框",
+      "templateVerified": true,
+      "x": 0,
+      "y": 0,
+      "cx": 135,
+      "cy": 95,
+      "dsCenter": true,
+      "controlCount": 4,
+      "invocations": [],
+      "anyModal": false,
+      "anyModeless": false
+    },
+    {
+      "key": "200",
+      "id": 200,
+      "displayName": "对话框 200",
+      "templateVerified": true,
+      "x": 1,
+      "y": 15,
+      "cx": 122,
+      "cy": 228,
+      "dsCenter": false,
+      "controlCount": 3,
+      "invocations": [
+        {
+          "api": "DialogBoxParamA",
+          "modal": true,
+          "siteRva": "0x06D0AD",
+          "hostFunction": "fn_06D098",
+          "dlgProcVa": "0x46D0F8",
+          "parentVa": "[0x4B6A60]",
+          "resolution": "reachability",
+          "evidence": [
+            "imm 0xC8 @0x06B1CB",
+            "site 0x06D0AD"
+          ],
+          "rawArgs": [
+            "[0x4B6A60]",
+            "[0x]",
+            "[0x]",
+            "0x46D0F8",
+            "ECX",
+            "EBP"
+          ]
+        },
+        {
+          "api": "DialogBoxParamA",
+          "modal": true,
+          "siteRva": "0x06D0AD",
+          "hostFunction": "fn_06D098",
+          "dlgProcVa": "0x46D0F8",
+          "parentVa": "[0x4B6A60]",
+          "resolution": "reachability",
+          "evidence": [
+            "imm 0xC8 @0x06F084",
+            "site 0x06D0AD"
+          ],
+          "rawArgs": [
+            "[0x4B6A60]",
+            "[0x]",
+            "[0x]",
+            "0x46D0F8",
+            "ECX",
+            "EBP"
+          ]
+        }
+      ],
+      "primaryDlgProcVa": "0x46D0F8",
+      "anyModal": true,
+      "anyModeless": false
+    },
+    {
+      "key": "205",
+      "id": 205,
+      "displayName": "对话框 205",
+      "templateVerified": true,
+      "x": 0,
+      "y": 0,
+      "cx": 125,
+      "cy": 91,
+      "dsCenter": false,
+      "controlCount": 3,
+      "invocations": [
+        {
+          "api": "DialogBoxParamA",
+          "modal": true,
+          "siteRva": "0x018D69",
+          "hostFunction": "fn_018D20",
+          "dlgProcVa": "0x46D0F8",
+          "parentVa": "[0x4B6A60]",
+          "resolution": "direct",
+          "evidence": [
+            "site 0x018D69"
+          ],
+          "rawArgs": [
+            "[0x4B6A60]",
+            "0xCD",
+            "[0x]",
+            "0x46D0F8",
+            "ECX"
+          ]
+        }
+      ],
+      "primaryDlgProcVa": "0x46D0F8",
+      "anyModal": true,
+      "anyModeless": false
+    },
+    {
+      "key": "236",
+      "id": 236,
+      "displayName": "选择武将",
+      "templateVerified": true,
+      "x": 0,
+      "y": 0,
+      "cx": 475,
+      "cy": 314,
+      "dsCenter": false,
+      "controlCount": 48,
+      "invocations": [
+        {
+          "api": "DialogBoxParamA",
+          "modal": true,
+          "siteRva": "0x05E77B",
+          "hostFunction": "fn_05E74F",
+          "dlgProcVa": "0x45E82A",
+          "parentVa": "[0x4B6A60]",
+          "initParam": "[0x4B6A68]",
+          "resolution": "direct",
+          "evidence": [
+            "site 0x05E77B"
+          ],
+          "rawArgs": [
+            "[0x4B6A60]",
+            "0xEC",
+            "[0x4B6A68]",
+            "0x45E82A",
+            "0x0"
+          ]
+        }
+      ],
+      "primaryDlgProcVa": "0x45E82A",
+      "anyModal": true,
+      "anyModeless": false
+    },
+    {
+      "key": "242",
+      "id": 242,
+      "displayName": "对话框 242",
+      "templateVerified": true,
+      "x": 0,
+      "y": 0,
+      "cx": 170,
+      "cy": 181,
+      "dsCenter": false,
+      "controlCount": 2,
+      "invocations": [
+        {
+          "api": "DialogBoxParamA",
+          "modal": true,
+          "siteRva": "0x06D0AD",
+          "hostFunction": "fn_06D098",
+          "dlgProcVa": "0x46D0F8",
+          "parentVa": "[0x4B6A60]",
+          "resolution": "caller-walk",
+          "evidence": [
+            "site 0x06D0AD",
+            "caller 0x01E183"
+          ],
+          "rawArgs": [
+            "0xF2",
+            "EAX"
+          ]
+        }
+      ],
+      "primaryDlgProcVa": "0x46D0F8",
+      "anyModal": true,
+      "anyModeless": false
+    },
+    {
+      "key": "279",
+      "id": 279,
+      "displayName": "行动菜单",
+      "templateVerified": true,
+      "x": 0,
+      "y": 0,
+      "cx": 55,
+      "cy": 84,
+      "dsCenter": false,
+      "controlCount": 8,
+      "invocations": [
+        {
+          "api": "DialogBoxParamA",
+          "modal": true,
+          "siteRva": "0x06D0AD",
+          "hostFunction": "fn_06D098",
+          "dlgProcVa": "0x46D0F8",
+          "parentVa": "[0x4B6A60]",
+          "resolution": "caller-walk",
+          "evidence": [
+            "site 0x06D0AD",
+            "caller 0x05E6A2"
+          ],
+          "rawArgs": [
+            "0x117",
+            "[0x4B6A68]",
+            "EBP"
+          ]
+        }
+      ],
+      "primaryDlgProcVa": "0x46D0F8",
+      "anyModal": true,
+      "anyModeless": false
+    },
+    {
+      "key": "282",
+      "id": 282,
+      "displayName": "对话框 282",
+      "templateVerified": true,
+      "x": 0,
+      "y": 0,
+      "cx": 161,
+      "cy": 191,
+      "dsCenter": false,
+      "controlCount": 5,
+      "invocations": [
+        {
+          "api": "DialogBoxParamA",
+          "modal": true,
+          "siteRva": "0x06D0AD",
+          "hostFunction": "fn_06D098",
+          "dlgProcVa": "0x46D0F8",
+          "parentVa": "[0x4B6A60]",
+          "resolution": "caller-walk",
+          "evidence": [
+            "site 0x06D0AD",
+            "caller 0x06EB0F"
+          ],
+          "rawArgs": [
+            "0x11A",
+            "EAX",
+            "ECX",
+            "EBP"
+          ]
+        }
+      ],
+      "primaryDlgProcVa": "0x46D0F8",
+      "anyModal": true,
+      "anyModeless": false
+    },
+    {
+      "key": "284",
+      "id": 284,
+      "displayName": "对话框 284",
+      "templateVerified": true,
+      "x": 1,
+      "y": 14,
+      "cx": 123,
+      "cy": 228,
+      "dsCenter": false,
+      "controlCount": 31,
+      "invocations": [],
+      "anyModal": false,
+      "anyModeless": false
+    },
+    {
+      "key": "285",
+      "id": 285,
+      "displayName": "对话框 285",
+      "templateVerified": true,
+      "x": 270,
+      "y": 400,
+      "cx": 176,
+      "cy": 157,
+      "dsCenter": false,
+      "controlCount": 17,
+      "invocations": [
+        {
+          "api": "DialogBoxParamA",
+          "modal": true,
+          "siteRva": "0x06D0AD",
+          "hostFunction": "fn_06D098",
+          "dlgProcVa": "0x46D0F8",
+          "parentVa": "[0x4B6A60]",
+          "resolution": "caller-walk",
+          "evidence": [
+            "site 0x06D0AD",
+            "caller 0x0082A3"
+          ],
+          "rawArgs": [
+            "0x11D",
+            "[0x]",
+            "EBP"
+          ]
+        }
+      ],
+      "primaryDlgProcVa": "0x46D0F8",
+      "anyModal": true,
+      "anyModeless": false
+    },
+    {
+      "key": "297",
+      "id": 297,
+      "displayName": "对话框 297",
+      "templateVerified": true,
+      "x": 0,
+      "y": 0,
+      "cx": 53,
+      "cy": 56,
+      "dsCenter": false,
+      "controlCount": 1,
+      "invocations": [
+        {
+          "api": "CreateDialogParamA",
+          "modal": false,
+          "siteRva": "0x0199BD",
+          "hostFunction": "fn_019993",
+          "dlgProcVa": "0x4195AA",
+          "parentVa": "[0x4B6A60]",
+          "initParam": "[0x4B6A68]",
+          "resolution": "direct",
+          "evidence": [
+            "site 0x0199BD"
+          ],
+          "rawArgs": [
+            "[0x4B6A60]",
+            "0x129",
+            "[0x4B6A68]",
+            "0x4195AA",
+            "EAX"
+          ]
+        }
+      ],
+      "primaryDlgProcVa": "0x4195AA",
+      "anyModal": false,
+      "anyModeless": true
+    },
+    {
+      "key": "320",
+      "id": 320,
+      "displayName": "对话框 320",
+      "templateVerified": true,
+      "x": 110,
+      "y": 50,
+      "cx": 140,
+      "cy": 53,
+      "dsCenter": false,
+      "controlCount": 5,
+      "invocations": [
+        {
+          "api": "DialogBoxParamA",
+          "modal": true,
+          "siteRva": "0x06D0AD",
+          "hostFunction": "fn_06D098",
+          "dlgProcVa": "0x46D0F8",
+          "parentVa": "[0x4B6A60]",
+          "resolution": "reachability",
+          "evidence": [
+            "imm 0x140 @0x06DDC5",
+            "site 0x06D0AD"
+          ],
+          "rawArgs": [
+            "[0x4B6A60]",
+            "[0x]",
+            "[0x]",
+            "0x46D0F8",
+            "ECX",
+            "EBP"
+          ]
+        },
+        {
+          "api": "CreateDialogParamA",
+          "modal": false,
+          "siteRva": "0x06D0DD",
+          "hostFunction": "fn_06D0C8",
+          "dlgProcVa": "0x46D0F8",
+          "parentVa": "[0x4B6A60]",
+          "resolution": "reachability",
+          "evidence": [
+            "imm 0x140 @0x06DDC5",
+            "site 0x06D0DD"
+          ],
+          "rawArgs": [
+            "[0x4B6A60]",
+            "[0x]",
+            "[0x]",
+            "0x46D0F8",
+            "ECX",
+            "EBP"
+          ]
+        }
+      ],
+      "primaryDlgProcVa": "0x46D0F8",
+      "anyModal": true,
+      "anyModeless": true
+    },
+    {
+      "key": "325",
+      "id": 325,
+      "displayName": "对话框 325",
+      "templateVerified": true,
+      "x": 0,
+      "y": 0,
+      "cx": 318,
+      "cy": 211,
+      "dsCenter": false,
+      "controlCount": 6,
+      "invocations": [
+        {
+          "api": "DialogBoxParamA",
+          "modal": true,
+          "siteRva": "0x0683B8",
+          "hostFunction": "fn_06838C",
+          "dlgProcVa": "0x41428E",
+          "parentVa": "[0x4B6A60]",
+          "initParam": "[0x4B6A68]",
+          "resolution": "direct",
+          "evidence": [
+            "site 0x0683B8"
+          ],
+          "rawArgs": [
+            "[0x4B6A60]",
+            "0x145",
+            "[0x4B6A68]",
+            "0x41428E",
+            "ECX"
+          ]
+        }
+      ],
+      "primaryDlgProcVa": "0x41428E",
+      "anyModal": true,
+      "anyModeless": false
+    },
+    {
+      "key": "327",
+      "id": 327,
+      "displayName": "买进",
+      "templateVerified": true,
+      "x": 0,
+      "y": 0,
+      "cx": 452,
+      "cy": 258,
+      "dsCenter": false,
+      "controlCount": 62,
+      "invocations": [
+        {
+          "api": "DialogBoxParamA",
+          "modal": true,
+          "siteRva": "0x06A9F6",
+          "hostFunction": "fn_06A9CD",
+          "dlgProcVa": "0x46CE1C",
+          "resolution": "direct",
+          "evidence": [
+            "site 0x06A9F6"
+          ],
+          "rawArgs": [
+            "EDX",
+            "0x147",
+            "ECX",
+            "0x46CE1C",
+            "EDX",
+            "ECX"
+          ]
+        }
+      ],
+      "primaryDlgProcVa": "0x46CE1C",
+      "anyModal": true,
+      "anyModeless": false
+    },
+    {
+      "key": "328",
+      "id": 328,
+      "displayName": "装备",
+      "templateVerified": true,
+      "x": 0,
+      "y": 0,
+      "cx": 452,
+      "cy": 273,
+      "dsCenter": false,
+      "controlCount": 62,
+      "invocations": [
+        {
+          "api": "DialogBoxParamA",
+          "modal": true,
+          "siteRva": "0x061CD4",
+          "hostFunction": "fn_061C88",
+          "dlgProcVa": "0x46CF31",
+          "parentVa": "[0x4B6A60]",
+          "initParam": "[0x4B6A68]",
+          "resolution": "direct",
+          "evidence": [
+            "site 0x061CD4"
+          ],
+          "rawArgs": [
+            "[0x4B6A60]",
+            "0x148",
+            "[0x4B6A68]",
+            "0x46CF31",
+            "ECX"
+          ]
+        }
+      ],
+      "primaryDlgProcVa": "0x46CF31",
+      "anyModal": true,
+      "anyModeless": false
+    },
+    {
+      "key": "329",
+      "id": 329,
+      "displayName": "卖出",
+      "templateVerified": true,
+      "x": 0,
+      "y": 0,
+      "cx": 317,
+      "cy": 227,
+      "dsCenter": false,
+      "controlCount": 7,
+      "invocations": [
+        {
+          "api": "DialogBoxParamA",
+          "modal": true,
+          "siteRva": "0x06B7C2",
+          "hostFunction": "fn_06B799",
+          "dlgProcVa": "0x46CEAE",
+          "resolution": "direct",
+          "evidence": [
+            "site 0x06B7C2"
+          ],
+          "rawArgs": [
+            "EDX",
+            "0x149",
+            "ECX",
+            "0x46CEAE",
+            "EDX",
+            "ECX"
+          ]
+        },
+        {
+          "api": "DialogBoxParamA",
+          "modal": true,
+          "siteRva": "0x06D0AD",
+          "hostFunction": "fn_06D098",
+          "dlgProcVa": "0x46D0F8",
+          "parentVa": "[0x4B6A60]",
+          "resolution": "caller-walk",
+          "evidence": [
+            "site 0x06D0AD",
+            "caller 0x06F0A1"
+          ],
+          "rawArgs": [
+            "0x149",
+            "[0x4B6A68]"
+          ]
+        }
+      ],
+      "primaryDlgProcVa": "0x46CEAE",
+      "anyModal": true,
+      "anyModeless": false
+    },
+    {
+      "key": "330",
+      "id": 330,
+      "displayName": "练武场",
+      "templateVerified": true,
+      "x": 0,
+      "y": 0,
+      "cx": 250,
+      "cy": 151,
+      "dsCenter": true,
+      "controlCount": 48,
+      "invocations": [
+        {
+          "api": "DialogBoxParamA",
+          "modal": true,
+          "siteRva": "0x018F50",
+          "hostFunction": "fn_018F05",
+          "dlgProcVa": "0x420700",
+          "parentVa": "[0x4B6A60]",
+          "initParam": "[0x4B6A68]",
+          "resolution": "direct",
+          "evidence": [
+            "site 0x018F50"
+          ],
+          "rawArgs": [
+            "[0x4B6A60]",
+            "0x14A",
+            "[0x4B6A68]",
+            "0x420700",
+            "EBP"
+          ]
+        }
+      ],
+      "primaryDlgProcVa": "0x420700",
+      "anyModal": true,
+      "anyModeless": false
+    },
+    {
+      "key": "331",
+      "id": 331,
+      "displayName": "对话框 331",
+      "templateVerified": true,
+      "x": 0,
+      "y": 0,
+      "cx": 53,
+      "cy": 56,
+      "dsCenter": false,
+      "controlCount": 1,
+      "invocations": [
+        {
+          "api": "CreateDialogParamA",
+          "modal": false,
+          "siteRva": "0x045FF9",
+          "hostFunction": "fn_045FBE",
+          "dlgProcVa": "0x41D8BB",
+          "parentVa": "[0x4B6A60]",
+          "initParam": "[0x4B6A68]",
+          "resolution": "direct",
+          "evidence": [
+            "site 0x045FF9"
+          ],
+          "rawArgs": [
+            "[0x4B6A60]",
+            "0x14B",
+            "[0x4B6A68]",
+            "0x41D8BB",
+            "EAX"
+          ]
+        }
+      ],
+      "primaryDlgProcVa": "0x41D8BB",
+      "anyModal": false,
+      "anyModeless": true
+    },
+    {
+      "key": "332",
+      "id": 332,
+      "displayName": "功勋分配",
+      "templateVerified": true,
+      "x": 0,
+      "y": 0,
+      "cx": 221,
+      "cy": 111,
+      "dsCenter": false,
+      "controlCount": 26,
+      "invocations": [
+        {
+          "api": "DialogBoxParamA",
+          "modal": true,
+          "siteRva": "0x018C0D",
+          "hostFunction": "fn_018BC8",
+          "dlgProcVa": "0x46D0F8",
+          "parentVa": "[0x4B6A60]",
+          "resolution": "direct",
+          "evidence": [
+            "site 0x018C0D"
+          ],
+          "rawArgs": [
+            "[0x4B6A60]",
+            "0x14C",
+            "[0x]",
+            "0x46D0F8",
+            "ECX",
+            "[0x]"
+          ]
+        }
+      ],
+      "primaryDlgProcVa": "0x46D0F8",
+      "anyModal": true,
+      "anyModeless": false
+    },
+    {
+      "key": "333",
+      "id": 333,
+      "displayName": "对话框 333",
+      "templateVerified": true,
+      "x": 0,
+      "y": 0,
+      "cx": 202,
+      "cy": 93,
+      "dsCenter": false,
+      "controlCount": 2,
+      "invocations": [
+        {
+          "api": "DialogBoxParamA",
+          "modal": true,
+          "siteRva": "0x06D0AD",
+          "hostFunction": "fn_06D098",
+          "dlgProcVa": "0x46D0F8",
+          "parentVa": "[0x4B6A60]",
+          "resolution": "caller-walk",
+          "evidence": [
+            "site 0x06D0AD",
+            "caller 0x015784"
+          ],
+          "rawArgs": [
+            "0x14D",
+            "[0x4B6A68]"
+          ]
+        }
+      ],
+      "primaryDlgProcVa": "0x46D0F8",
+      "anyModal": true,
+      "anyModeless": false
+    },
+    {
+      "key": "334",
+      "id": 334,
+      "displayName": "对话框 334",
+      "templateVerified": true,
+      "x": 0,
+      "y": 0,
+      "cx": 109,
+      "cy": 40,
+      "dsCenter": false,
+      "controlCount": 3,
+      "invocations": [
+        {
+          "api": "CreateDialogParamA",
+          "modal": false,
+          "siteRva": "0x06D0DD",
+          "hostFunction": "fn_06D0C8",
+          "dlgProcVa": "0x46D0F8",
+          "parentVa": "[0x4B6A60]",
+          "resolution": "caller-walk",
+          "evidence": [
+            "site 0x06D0DD",
+            "caller 0x01294B"
+          ],
+          "rawArgs": [
+            "0x14E",
+            "[0x]"
+          ]
+        }
+      ],
+      "primaryDlgProcVa": "0x46D0F8",
+      "anyModal": false,
+      "anyModeless": true
+    },
+    {
+      "key": "335",
+      "id": 335,
+      "displayName": "对话框 335",
+      "templateVerified": true,
+      "x": 0,
+      "y": 0,
+      "cx": 393,
+      "cy": 257,
+      "dsCenter": false,
+      "controlCount": 4,
+      "invocations": [
+        {
+          "api": "DialogBoxParamA",
+          "modal": true,
+          "siteRva": "0x06D0AD",
+          "hostFunction": "fn_06D098",
+          "dlgProcVa": "0x46D0F8",
+          "parentVa": "[0x4B6A60]",
+          "resolution": "caller-walk",
+          "evidence": [
+            "site 0x06D0AD",
+            "caller 0x026716"
+          ],
+          "rawArgs": [
+            "0x14F",
+            "[0x4B6A68]"
+          ]
+        }
+      ],
+      "primaryDlgProcVa": "0x46D0F8",
+      "anyModal": true,
+      "anyModeless": false
+    },
+    {
+      "key": "336",
+      "id": 336,
+      "displayName": "对话框 336",
+      "templateVerified": true,
+      "x": 0,
+      "y": 0,
+      "cx": 222,
+      "cy": 100,
+      "dsCenter": true,
+      "controlCount": 38,
+      "invocations": [
+        {
+          "api": "DialogBoxParamA",
+          "modal": true,
+          "siteRva": "0x04CED9",
+          "hostFunction": "fn_04CE96",
+          "dlgProcVa": "0x46D0F8",
+          "parentVa": "[0x4B6A60]",
+          "initParam": "[0x4B6A68]",
+          "resolution": "direct",
+          "evidence": [
+            "site 0x04CED9"
+          ],
+          "rawArgs": [
+            "[0x4B6A60]",
+            "0x150",
+            "[0x4B6A68]",
+            "0x46D0F8",
+            "ECX",
+            "ECX"
+          ]
+        }
+      ],
+      "primaryDlgProcVa": "0x46D0F8",
+      "anyModal": true,
+      "anyModeless": false
+    },
+    {
+      "key": "337",
+      "id": 337,
+      "displayName": "读取进度",
+      "templateVerified": true,
+      "x": 0,
+      "y": 0,
+      "cx": 392,
+      "cy": 139,
+      "dsCenter": false,
+      "controlCount": 21,
+      "invocations": [
+        {
+          "api": "DialogBoxParamA",
+          "modal": true,
+          "siteRva": "0x06D0AD",
+          "hostFunction": "fn_06D098",
+          "dlgProcVa": "0x46D0F8",
+          "parentVa": "[0x4B6A60]",
+          "resolution": "caller-walk",
+          "evidence": [
+            "site 0x06D0AD",
+            "caller 0x013B1E"
+          ],
+          "rawArgs": [
+            "0x151",
+            "[0x4B6A68]"
+          ]
+        }
+      ],
+      "primaryDlgProcVa": "0x46D0F8",
+      "anyModal": true,
+      "anyModeless": false
+    },
+    {
+      "key": "338",
+      "id": 338,
+      "displayName": "出战位置",
+      "templateVerified": true,
+      "x": 0,
+      "y": 0,
+      "cx": 136,
+      "cy": 108,
+      "dsCenter": false,
+      "controlCount": 1,
+      "invocations": [
+        {
+          "api": "CreateDialogParamA",
+          "modal": false,
+          "siteRva": "0x002661",
+          "hostFunction": "fn_00262F",
+          "dlgProcVa": "0x41E737",
+          "parentVa": "[0x4B6A60]",
+          "initParam": "[0x4B6A68]",
+          "resolution": "direct",
+          "evidence": [
+            "site 0x002661"
+          ],
+          "rawArgs": [
+            "[0x4B6A60]",
+            "0x152",
+            "[0x4B6A68]",
+            "0x41E737",
+            "0x0"
+          ]
+        }
+      ],
+      "primaryDlgProcVa": "0x41E737",
+      "anyModal": false,
+      "anyModeless": true
+    },
+    {
+      "key": "339",
+      "id": 339,
+      "displayName": "对话框 339",
+      "templateVerified": true,
+      "x": 0,
+      "y": 0,
+      "cx": 63,
+      "cy": 57,
+      "dsCenter": false,
+      "controlCount": 3,
+      "invocations": [
+        {
+          "api": "DialogBoxParamA",
+          "modal": true,
+          "siteRva": "0x06D0AD",
+          "hostFunction": "fn_06D098",
+          "dlgProcVa": "0x46D0F8",
+          "parentVa": "[0x4B6A60]",
+          "resolution": "reachability",
+          "evidence": [
+            "imm 0x153 @0x00F155",
+            "site 0x06D0AD"
+          ],
+          "rawArgs": [
+            "[0x4B6A60]",
+            "[0x]",
+            "[0x]",
+            "0x46D0F8",
+            "ECX",
+            "EBP"
+          ]
+        }
+      ],
+      "primaryDlgProcVa": "0x46D0F8",
+      "anyModal": true,
+      "anyModeless": false
+    },
+    {
+      "key": "340",
+      "id": 340,
+      "displayName": "确认框",
+      "templateVerified": true,
+      "x": 0,
+      "y": 0,
+      "cx": 121,
+      "cy": 57,
+      "dsCenter": false,
+      "controlCount": 4,
+      "invocations": [
+        {
+          "api": "DialogBoxParamA",
+          "modal": true,
+          "siteRva": "0x06D0AD",
+          "hostFunction": "fn_06D098",
+          "dlgProcVa": "0x46D0F8",
+          "parentVa": "[0x4B6A60]",
+          "resolution": "reachability",
+          "evidence": [
+            "imm 0x154 @0x018C52",
+            "site 0x06D0AD"
+          ],
+          "rawArgs": [
+            "[0x4B6A60]",
+            "[0x]",
+            "[0x]",
+            "0x46D0F8",
+            "ECX",
+            "EBP"
+          ]
+        }
+      ],
+      "primaryDlgProcVa": "0x46D0F8",
+      "anyModal": true,
+      "anyModeless": false
+    },
+    {
+      "key": "341",
+      "id": 341,
+      "displayName": "历史情报",
+      "templateVerified": true,
+      "x": 0,
+      "y": 0,
+      "cx": 241,
+      "cy": 265,
+      "dsCenter": false,
+      "controlCount": 2,
+      "invocations": [
+        {
+          "api": "DialogBoxParamA",
+          "modal": true,
+          "siteRva": "0x01C433",
+          "hostFunction": "fn_01C412",
+          "dlgProcVa": "0x46D0F8",
+          "parentVa": "[0x4B6A60]",
+          "initParam": "[0x4B6A68]",
+          "resolution": "direct",
+          "evidence": [
+            "site 0x01C433"
+          ],
+          "rawArgs": [
+            "[0x4B6A60]",
+            "0x155",
+            "[0x4B6A68]",
+            "0x46D0F8",
+            "ECX"
+          ]
+        }
+      ],
+      "primaryDlgProcVa": "0x46D0F8",
+      "anyModal": true,
+      "anyModeless": false
+    },
+    {
+      "key": "342",
+      "id": 342,
+      "displayName": "对话框 342",
+      "templateVerified": true,
+      "x": 0,
+      "y": 0,
+      "cx": 187,
+      "cy": 89,
+      "dsCenter": false,
+      "controlCount": 0,
+      "invocations": [],
+      "anyModal": false,
+      "anyModeless": false
+    },
+    {
+      "key": "343",
+      "id": 343,
+      "displayName": "说明介绍",
+      "templateVerified": true,
+      "x": 0,
+      "y": 0,
+      "cx": 187,
+      "cy": 89,
+      "dsCenter": false,
+      "controlCount": 0,
+      "invocations": [],
+      "anyModal": false,
+      "anyModeless": false
+    },
+    {
+      "key": "344",
+      "id": 344,
+      "displayName": "商店总览",
+      "templateVerified": true,
+      "x": 0,
+      "y": 0,
+      "cx": 443,
+      "cy": 235,
+      "dsCenter": false,
+      "controlCount": 89,
+      "invocations": [],
+      "anyModal": false,
+      "anyModeless": false
+    },
+    {
+      "key": "345",
+      "id": 345,
+      "displayName": "对话框 345",
+      "templateVerified": true,
+      "x": 0,
+      "y": 0,
+      "cx": 187,
+      "cy": 89,
+      "dsCenter": false,
+      "controlCount": 0,
+      "invocations": [
+        {
+          "api": "CreateDialogParamA",
+          "modal": false,
+          "siteRva": "0x06D0DD",
+          "hostFunction": "fn_06D0C8",
+          "dlgProcVa": "0x46D0F8",
+          "parentVa": "[0x4B6A60]",
+          "resolution": "caller-walk",
+          "evidence": [
+            "site 0x06D0DD",
+            "caller 0x009406"
+          ],
+          "rawArgs": [
+            "0x159",
+            "[0x]",
+            "EBP"
+          ]
+        },
+        {
+          "api": "CreateDialogParamA",
+          "modal": false,
+          "siteRva": "0x06EE1C",
+          "hostFunction": "fn_06EDF1",
+          "dlgProcVa": "0x417755",
+          "parentVa": "[0x4B6A60]",
+          "resolution": "direct",
+          "evidence": [
+            "site 0x06EE1C"
+          ],
+          "rawArgs": [
+            "[0x4B6A60]",
+            "0x159",
+            "[0x]",
+            "0x417755",
+            "[0x]"
+          ]
+        }
+      ],
+      "primaryDlgProcVa": "0x46D0F8",
+      "anyModal": false,
+      "anyModeless": true
+    },
+    {
+      "key": "346",
+      "id": 346,
+      "displayName": "对话框 346",
+      "templateVerified": true,
+      "x": 0,
+      "y": 0,
+      "cx": 122,
+      "cy": 28,
+      "dsCenter": false,
+      "controlCount": 2,
+      "invocations": [],
+      "anyModal": false,
+      "anyModeless": false
+    },
+    {
+      "key": "347",
+      "id": 347,
+      "displayName": "对话框 347",
+      "templateVerified": true,
+      "x": 0,
+      "y": 0,
+      "cx": 187,
+      "cy": 94,
+      "dsCenter": false,
+      "controlCount": 0,
+      "invocations": [
+        {
+          "api": "CreateDialogParamA",
+          "modal": false,
+          "siteRva": "0x01A309",
+          "hostFunction": "fn_01A2E9",
+          "dlgProcVa": "0x46D0F8",
+          "parentVa": "[0x4B6A60]",
+          "resolution": "direct",
+          "evidence": [
+            "site 0x01A309"
+          ],
+          "rawArgs": [
+            "[0x4B6A60]",
+            "0x15B",
+            "[0x]",
+            "0x46D0F8",
+            "ECX",
+            "[0x]"
+          ]
+        },
+        {
+          "api": "CreateDialogParamA",
+          "modal": false,
+          "siteRva": "0x06D0DD",
+          "hostFunction": "fn_06D0C8",
+          "dlgProcVa": "0x46D0F8",
+          "parentVa": "[0x4B6A60]",
+          "resolution": "caller-walk",
+          "evidence": [
+            "site 0x06D0DD",
+            "caller 0x070EB4"
+          ],
+          "rawArgs": [
+            "0x15B",
+            "[0x]",
+            "ESI",
+            "CS",
+            "CS",
+            "CS"
+          ]
+        }
+      ],
+      "primaryDlgProcVa": "0x46D0F8",
+      "anyModal": false,
+      "anyModeless": true
+    },
+    {
+      "key": "348",
+      "id": 348,
+      "displayName": "辅助面板",
+      "templateVerified": true,
+      "x": 25,
+      "y": 20,
+      "cx": 199,
+      "cy": 71,
+      "dsCenter": true,
+      "controlCount": 4,
+      "invocations": [
+        {
+          "api": "DialogBoxParamA",
+          "modal": true,
+          "siteRva": "0x06D0AD",
+          "hostFunction": "fn_06D098",
+          "dlgProcVa": "0x46D0F8",
+          "parentVa": "[0x4B6A60]",
+          "resolution": "caller-walk",
+          "evidence": [
+            "site 0x06D0AD",
+            "caller 0x074CD4"
+          ],
+          "rawArgs": [
+            "0x15C",
+            "[0x]"
+          ]
+        }
+      ],
+      "primaryDlgProcVa": "0x46D0F8",
+      "anyModal": true,
+      "anyModeless": false
+    },
+    {
+      "key": "KANKYOU",
+      "id": 3872,
+      "name": "KANKYOU",
+      "displayName": "环境设定",
+      "templateVerified": true,
+      "x": 0,
+      "y": 0,
+      "cx": 220,
+      "cy": 195,
+      "dsCenter": true,
+      "controlCount": 25,
+      "invocations": [
+        {
+          "api": "DialogBoxParamA",
+          "modal": true,
+          "siteRva": "0x04F926",
+          "hostFunction": "fn_04F8EB",
+          "dlgProcVa": "0x41BAD7",
+          "parentVa": "[0x4B6A60]",
+          "initParam": "[0x4B6A68]",
+          "resolution": "direct",
+          "evidence": [
+            "site 0x04F926"
+          ],
+          "rawArgs": [
+            "[0x4B6A60]",
+            "0x48B600",
+            "[0x4B6A68]",
+            "0x41BAD7",
+            "0x0"
+          ]
+        }
+      ],
+      "primaryDlgProcVa": "0x41BAD7",
+      "anyModal": true,
+      "anyModeless": false
+    }
+  ],
+  "unresolved": [
+    {
+      "id": "dialog:179",
+      "reason": "未找到创建点、调用者模板 ID 或可达性关联",
+      "attempts": [
+        "模板 ID 立即数使用点：4 处",
+        "创建点总数：33"
+      ]
+    },
+    {
+      "id": "dialog:193",
+      "reason": "未找到创建点、调用者模板 ID 或可达性关联",
+      "attempts": [
+        "模板 ID 立即数使用点：14 处",
+        "创建点总数：33"
+      ]
+    },
+    {
+      "id": "dialog:284",
+      "reason": "未找到创建点、调用者模板 ID 或可达性关联",
+      "attempts": [
+        "模板 ID 立即数使用点：1 处",
+        "创建点总数：33"
+      ]
+    },
+    {
+      "id": "dialog:342",
+      "reason": "未找到创建点、调用者模板 ID 或可达性关联",
+      "attempts": [
+        "模板 ID 立即数使用点：0 处",
+        "创建点总数：33"
+      ]
+    },
+    {
+      "id": "dialog:343",
+      "reason": "未找到创建点、调用者模板 ID 或可达性关联",
+      "attempts": [
+        "模板 ID 立即数使用点：1 处",
+        "创建点总数：33"
+      ]
+    },
+    {
+      "id": "dialog:344",
+      "reason": "未找到创建点、调用者模板 ID 或可达性关联",
+      "attempts": [
+        "模板 ID 立即数使用点：9 处",
+        "创建点总数：33"
+      ]
+    },
+    {
+      "id": "dialog:346",
+      "reason": "未找到创建点、调用者模板 ID 或可达性关联",
+      "attempts": [
+        "模板 ID 立即数使用点：1 处",
+        "创建点总数：33"
+      ]
+    }
+  ]
+}

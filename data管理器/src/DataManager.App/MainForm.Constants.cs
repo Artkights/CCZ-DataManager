@@ -24,6 +24,7 @@ public sealed partial class MainForm
         _engineDetail.Visible = false;
         _engineItemAssignments.Visible = false;
         _engineJobAssignments.Visible = false;
+        _enginePersonAssignments.Visible = false;
         _engineSubTabs.Visible = true;
         _engineSubTabs.SendToBack();
         _engineFilterHost.Visible = false;

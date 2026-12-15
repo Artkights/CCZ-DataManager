@@ -29,6 +29,7 @@ public sealed partial class MainForm
         _constantPanel.Visible = false;
         _engineItemAssignments.Visible = false;
         _engineJobAssignments.Visible = false;
+        _enginePersonAssignments.Visible = false;
         _engineFilterHost.Visible = false;
         _resourcePreview.Visible = false;
         _entityList.Visible = true;

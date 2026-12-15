@@ -1,0 +1,27 @@
+{
+  "schemaVersion": 1,
+  "profiles": [
+    {
+      "id": "ccz-6.4",
+      "version": "6.4",
+      "exeLength": 1162240,
+      "dialogCount": 40,
+      "file": "ccz-6.4.json"
+    },
+    {
+      "id": "ccz-6.5",
+      "version": "6.5",
+      "exeLength": 1213440,
+      "dialogCount": 40,
+      "file": "ccz-6.5.json",
+      "exeSha256": "5BDC78F864340D987F5E354807EBB172652D4AEFEE3D2A61F82C3A20376B5DC9"
+    },
+    {
+      "id": "ccz-6.6",
+      "version": "6.6",
+      "exeLength": 1153024,
+      "dialogCount": 41,
+      "file": "ccz-6.6.json"
+    }
+  ]
+}

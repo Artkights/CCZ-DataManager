@@ -1,0 +1,174 @@
+{
+  "schemaVersion": 1,
+  "profile": "ccz-6.5",
+  "exeSha256": "5BDC78F864340D987F5E354807EBB172652D4AEFEE3D2A61F82C3A20376B5DC9",
+  "acceptedExeSha256": [
+    "CB8B0F445766C6BC5BADC816647A8B7EA09A1A6E9588A08409929AB28005E830",
+    "6B475497285C21EC1BF9499C799312DF12DCFBE4F7FF6B6714F0C40A748C623B",
+    "28D4E9BA7C6126B74599F200B2583EAB848F2A9864461F046A0E62019027ECCC"
+  ],
+  "exePatchNote": "基线 5BDC78F8… 已不在项目内。当前基底含标题标签位置表补丁（0x35F7/0x3641/0x4C65/0x4D00）+ 5 个函数级 hook（0x35CE9/0x51ECD/0x5456F/0x545F3/0x55372）+ .rsrc 尾部内嵌 CCZRNG02 框架元数据。对话框模板资源区（文件 0x11E09C..0x123B00）与最早备份逐字节一致，40/40 控件数经独立解析器验证，故 hints 仍然有效。28D4E9BA… 是把桩 C 的表地址由 RVA 0x131FA0 修正为 VA 0x531FA0 后的版本（仅文件 0x103746 一个字节 13→53）；6B475497… 的桩 C 指向未映射地址，会导致开局界面概率性闪退。",
+  "scannerVersion": "ui-engine-scan/2-title-labels",
+  "generatedAt": "2026-12-07T20:30:00+08:00",
+  "hints": [
+    {
+      "id": "title.menu.item1.hit",
+      "scene": "S01",
+      "kind": "hit",
+      "rect": {
+        "space": "scene",
+        "x": 648,
+        "y": 72,
+        "cx": 264,
+        "cy": 66,
+        "anchor": "topleft"
+      },
+      "label": "星汉灿烂（开始新游戏）",
+      "confidence": "derived",
+      "evidence": {
+        "addresses": [
+          "0x4D00",
+          "0x361C"
+        ],
+        "bytes": "81 7D F4 B0 01 00 00 76 43 81 7D F4 60 02 00 00",
+        "callChain": [
+          "0x4C7D title loop",
+          "0x4D00 hit test",
+          "0x4D31 call 0x19514"
+        ],
+        "notes": "命中：mouseX∈(432,608)、mouseY∈[88,132)（640×480 缓冲）；画布=×1.5、标题图 y=40。"
+      },
+      "bindings": {
+        "file": "U_select.e5",
+        "index": 12,
+        "frame": 0
+      }
+    },
+    {
+      "id": "title.menu.item2.hit",
+      "scene": "S01",
+      "kind": "hit",
+      "rect": {
+        "space": "scene",
+        "x": 648,
+        "y": 168,
+        "cx": 264,
+        "cy": 66,
+        "anchor": "topleft"
+      },
+      "label": "契阔谈宴（读取保存进度）",
+      "confidence": "derived",
+      "evidence": {
+        "addresses": [
+          "0x4D00",
+          "0x361C"
+        ],
+        "bytes": "6B C0 40 83 C0 58 3B 45 F0 77 2F 83 C0 2C",
+        "callChain": [
+          "0x4C7D title loop",
+          "0x4D00 hit test",
+          "0x4D31 call 0x19514"
+        ],
+        "notes": "命中：mouseX∈(432,608)、mouseY∈[152,196)（640×480 缓冲）；画布=×1.5、标题图 y=40。"
+      },
+      "bindings": {
+        "file": "U_select.e5",
+        "index": 12,
+        "frame": 1
+      }
+    },
+    {
+      "id": "title.menu.item3.hit",
+      "scene": "S01",
+      "kind": "hit",
+      "rect": {
+        "space": "scene",
+        "x": 648,
+        "y": 264,
+        "cx": 264,
+        "cy": 66,
+        "anchor": "topleft"
+      },
+      "label": "歌以咏志（环境设定）",
+      "confidence": "derived",
+      "evidence": {
+        "addresses": [
+          "0x4D00",
+          "0x361C"
+        ],
+        "bytes": "6B C0 40 83 C0 58 3B 45 F0 77 2F 83 C0 2C",
+        "callChain": [
+          "0x4C7D title loop",
+          "0x4D00 hit test",
+          "0x4D31 call 0x19514"
+        ],
+        "notes": "命中：mouseX∈(432,608)、mouseY∈[216,260)（640×480 缓冲）；画布=×1.5、标题图 y=40。"
+      },
+      "bindings": {
+        "file": "U_select.e5",
+        "index": 12,
+        "frame": 2
+      }
+    },
+    {
+      "id": "title.menu.item4.hit",
+      "scene": "S01",
+      "kind": "hit",
+      "rect": {
+        "space": "scene",
+        "x": 648,
+        "y": 360,
+        "cx": 264,
+        "cy": 66,
+        "anchor": "topleft"
+      },
+      "label": "壮心暂歇（结束游戏）",
+      "confidence": "derived",
+      "evidence": {
+        "addresses": [
+          "0x4D00",
+          "0x361C"
+        ],
+        "bytes": "6B C0 40 83 C0 58 3B 45 F0 77 2F 83 C0 2C",
+        "callChain": [
+          "0x4C7D title loop",
+          "0x4D00 hit test",
+          "0x4D31 call 0x19514"
+        ],
+        "notes": "命中：mouseX∈(432,608)、mouseY∈[280,324)（640×480 缓冲）；画布=×1.5、标题图 y=40。"
+      },
+      "bindings": {
+        "file": "U_select.e5",
+        "index": 12,
+        "frame": 3
+      }
+    },
+    {
+      "id": "battle.hud.bar.visual",
+      "scene": "S14",
+      "kind": "visual",
+      "rect": {
+        "space": "anchor-px",
+        "x": 0,
+        "y": 42,
+        "cx": 48,
+        "cy": 5,
+        "anchor": "unit"
+      },
+      "label": "血条底框（48×10 的下 5 行）",
+      "confidence": "guess",
+      "evidence": {
+        "addresses": [
+          "0x5DA0"
+        ],
+        "callChain": [],
+        "notes": "常量 42 命中；宽度 48 见 U_select#16，需调用链复核"
+      },
+      "bindings": {
+        "file": "U_select.e5",
+        "index": 16
+      }
+    }
+  ],
+  "unresolved": []
+}

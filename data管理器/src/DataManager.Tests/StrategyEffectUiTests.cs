@@ -16,7 +16,7 @@ internal static class StrategyEffectUiTests
         var repository = TestSupport.RepositoryRootFromBase(basePath);
         foreach (var name in new[] { "洗隋", "加强版6.5未加密版", "复刻版6.6山贼" })
         {
-            var source = Path.Combine(repository, "基底", name);
+            var source = TestSupport.ResolveBaseFixture(repository, name);
             var originalHashes = Known65FixtureSnapshot.CoreNames.ToDictionary(file => file,
                 file => HashService.Sha256(ProjectFileLocator.Resolve(source, file)));
             var root = TestSupport.CreateCoreCopy(source, restoreKnown65Snapshot: false);

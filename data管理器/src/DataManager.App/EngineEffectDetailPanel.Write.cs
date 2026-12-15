@@ -9,7 +9,7 @@ public sealed partial class EngineEffectDetailPanel
 
     public bool HasPendingEquipmentUnbind => _pendingCalls.Values.Any(edit => edit.ItemEffectId == 255);
 
-    public EngineEffectWritePreview? BuildPendingPreview(bool deferEquipmentFfGuard = false)
+    public EngineEffectWritePreview? BuildPendingPreview(bool deferEquipmentFfGuard = false, bool allowWorkspaceDirty = false)
     {
         if (_workspace == null || _report == null || _row == null || !HasPendingChanges) return null;
         return new EngineEffectWriteService().BuildPreview(_workspace, _report, new EngineEffectWriteRequest
@@ -17,7 +17,7 @@ public sealed partial class EngineEffectDetailPanel
             EffectId = _row.EffectId, NewName = _pendingName, NewSuffix = _pendingSuffix,
             NewDescription = _pendingDescription, CallEdits = _pendingCalls.Values.ToArray(),
             DeferEquipmentFfGuard = deferEquipmentFfGuard
-        });
+        }, allowWorkspaceDirty);
     }
 
     public void AcceptPendingCommit(EngineEffectWriteResult result)

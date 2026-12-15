@@ -88,9 +88,17 @@ public sealed partial class BusinessEditorPanel
         return panel;
     }
 
+    private bool IsProfile66 => _workspace.ActiveProfile.ProfileId.Equals("ccz-6.6", StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>6.6 pairs the portrait with its half body, but only projects that carry Fb.e5 can show it.</summary>
+    private bool ShowHalfBodyPreview => IsProfile66 && _resources.HasPreviewableResource(_workspace.RootPath, "Fb.e5");
+
     private void BuildPersonPreviewColumns(Control host)
     {
-        const int count = 3;
+        // 6.6 keeps one portrait number over the portrait and its half body, so
+        // the portrait header spans both cards and the row holds four images.
+        var is66 = ShowHalfBodyPreview;
+        var count = is66 ? 4 : 3;
         var table = new TableLayoutPanel
         {
             Name = "PersonPreviewColumns", Dock = DockStyle.Fill, ColumnCount = count, RowCount = 2,
@@ -118,7 +126,7 @@ public sealed partial class BusinessEditorPanel
             table.RowStyles[0].Height = needed;
         }
 
-        void AddHeader(FieldBinding? binding, int column, string category, string buttonText)
+        void AddHeader(FieldBinding? binding, int column, string category, string buttonText, int span = 1)
         {
             if (binding == null) return;
             var header = new Panel { Dock = DockStyle.Fill, Margin = new Padding(4, 0, 4, 2) };
@@ -161,12 +169,11 @@ public sealed partial class BusinessEditorPanel
             editor.FontChanged += (_, _) => FitHeaderHeight();
             editor.SizeChanged += (_, _) => FitHeaderHeight();
             locationButton.FontChanged += (_, _) => FitHeaderHeight();
-            header.Controls.Add(form); table.Controls.Add(header, column, 0);
+            header.Controls.Add(form); table.Controls.Add(header, column, 0); table.SetColumnSpan(header, span);
             void ArrangeHeader()
             {
-                var width = Math.Min(header.ClientSize.Width, Math.Max(210 * header.DeviceDpi / 96,
-                    locationButton.GetPreferredSize(Size.Empty).Width + 96 * header.DeviceDpi / 96));
-                form.Bounds = new Rectangle(Math.Max(0, (header.ClientSize.Width - width) / 2), 0, Math.Max(1, width), header.ClientSize.Height);
+                // 铺满所在列（6.6 头像标题跨两列），使控件行与下方卡片等宽、间隔均匀。
+                form.Bounds = new Rectangle(0, 0, Math.Max(1, header.ClientSize.Width), header.ClientSize.Height);
             }
             header.ClientSizeChanged += (_, _) => ArrangeHeader();
             header.DpiChangedAfterParent += (_, _) => ArrangeHeader();
@@ -174,9 +181,39 @@ public sealed partial class BusinessEditorPanel
             ArrangeHeader();
         }
 
-        AddHeader(Fields("persons").FirstOrDefault(binding => binding.Field.Name == "头像"), 0, "Face", "定位头像");
-        AddHeader(Fields("person-r-assign").Select(binding => binding with { Label = "R形象编号" }).FirstOrDefault(), 1, "R", "定位 R");
-        AddHeader(Fields("person-s-assign").Select(binding => binding with { Label = "S形象编号" }).FirstOrDefault(), 2, "S", "定位 S");
+        void AddHalfBodyHeader(int column)
+        {
+            var header = new Panel { Dock = DockStyle.Fill, Margin = new Padding(4, 0, 4, 2) };
+            var form = new TableLayoutPanel
+            {
+                ColumnCount = 1, RowCount = 2, Dock = DockStyle.Fill, Margin = Padding.Empty, Padding = Padding.Empty,
+            };
+            form.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+            form.RowStyles.Add(new RowStyle(SizeType.Percent, 45));
+            form.RowStyles.Add(new RowStyle(SizeType.Percent, 55));
+            var label = new Label { Text = "半身像", Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleCenter, Margin = Padding.Empty };
+            var button = new Button
+            {
+                Name = "LocatePersonHalfBodyImage", Text = "定位半身像", AutoSize = true,
+                AutoSizeMode = AutoSizeMode.GrowAndShrink, Dock = DockStyle.Fill,
+                Margin = new Padding(4, 0, 0, 0), Padding = Padding.Empty, TabStop = true
+            };
+            button.Click += (_, _) =>
+                HalfBodyImageLocationRequested?.Invoke(ResourceCatalogAdapter.HalfBodyImageNumber(EntityNumber("persons", "头像", -1)));
+            _diagnosticTips.SetToolTip(button, "按当前头像号映射半身像图号（0→1、n≥1→n+8），跳转图片设定的 Fb.e5 半身像。");
+            form.Controls.Add(label, 0, 0); form.Controls.Add(button, 0, 1);
+            header.Controls.Add(form); table.Controls.Add(header, column, 0);
+            headerRows.Add((form, button, button));
+            button.FontChanged += (_, _) => FitHeaderHeight();
+            void Arrange() => form.Bounds = new Rectangle(0, 0, Math.Max(1, header.ClientSize.Width), header.ClientSize.Height);
+            header.ClientSizeChanged += (_, _) => Arrange();
+            header.DpiChangedAfterParent += (_, _) => Arrange();
+            Arrange();
+        }
+        AddHeader(Fields("persons").FirstOrDefault(binding => binding.Field.Name == "头像"), 0, "Face", "定位头像", 1);
+        if (is66) AddHalfBodyHeader(1);
+        AddHeader(Fields("person-r-assign").Select(binding => binding with { Label = "R形象编号" }).FirstOrDefault(), is66 ? 2 : 1, "R", "定位 R");
+        AddHeader(Fields("person-s-assign").Select(binding => binding with { Label = "S形象编号" }).FirstOrDefault(), is66 ? 3 : 2, "S", "定位 S");
         table.FontChanged += (_, _) => FitHeaderHeight();
         table.DpiChangedAfterParent += (_, _) => FitHeaderHeight();
         table.HandleCreated += (_, _) => FitHeaderHeight();
@@ -197,15 +234,15 @@ public sealed partial class BusinessEditorPanel
         if (table == null)
         {
             table = kind == BusinessPageKind.Persons
-                ? Columns(1, 1, 1) : Rows(
-                (kind is BusinessPageKind.Strategies or BusinessPageKind.DetailedJobs)
+                ? (ShowHalfBodyPreview ? Columns(1, 1, 1, 1) : Columns(1, 1, 1))
+                : Rows((kind is BusinessPageKind.Strategies or BusinessPageKind.DetailedJobs)
                     ? [(SizeType.Percent, 34), (SizeType.Percent, 33), (SizeType.Percent, 33)]
                     : [(SizeType.Percent, 100)]);
             host.Controls.Add(table);
         }
         var cards = table.Controls.OfType<ResourcePreviewCard>().ToArray();
         int cardIndex = 0;
-        void Card(string key, string title, Func<CancellationToken, Task<ResourcePreviewAnimation>> loader, bool animate = false)
+        ResourcePreviewCard Card(string key, string title, Func<CancellationToken, Task<ResourcePreviewAnimation>> loader, bool animate = false)
         {
             var index = cardIndex++;
             var card = index < cards.Length ? cards[index] : new ResourcePreviewCard(_diagnosticTips);
@@ -213,19 +250,41 @@ public sealed partial class BusinessEditorPanel
             {
                 if (kind == BusinessPageKind.Persons)
                 {
-                    card.Margin = new Padding(8);
+                    card.Dock = DockStyle.Fill;
+                    card.Margin = new Padding(4);
                     table.Controls.Add(card, index, 1);
                 }
                 else table.Controls.Add(card, 0, index);
             }
             card.Bind(root + "|" + resourceRevision.ToString(CultureInfo.InvariantCulture) + "|" + key, title, loader, animate);
+            return card;
         }
         async Task<ResourcePreviewAnimation> Still(string key, int id, CancellationToken cancellation)
         {
             var image = await _resources.DecodeFirstFrameAsync(root, key, id, new Size(512, 512), cancellation).ConfigureAwait(false);
             return new ResourcePreviewAnimation(image == null ? [] : [image], 160, $"{titleFor(key)} {id}");
         }
-        static string titleFor(string key) => key switch { "Face" => "头像", "Pmapobj.e5" => "R形象", _ => "关联资源" };
+        static string titleFor(string key) => key switch { "Face" => "头像", "Pmapobj.e5" => "R形象", "Fb.e5" => "半身像", _ => "关联资源" };
+        void JobJumpButton(ResourcePreviewCard card, int row, int jobId, int faction, string factionName)
+        {
+            // 兵种预览卡顶部空白处放定位按钮，点击跳到图片设定对应 S 形象。
+            if (card.Controls.OfType<Button>().FirstOrDefault(item => item.Name == "JumpJobImage" + row) is not { } button)
+            {
+                button = new Button { Name = "JumpJobImage" + row, Text = "定位形象", AutoSize = true,
+                    AutoSizeMode = AutoSizeMode.GrowAndShrink, Dock = DockStyle.Top,
+                    Margin = new Padding(3), TabStop = true };
+                button.Click += (_, _) =>
+                {
+                    if (button.Tag is not int[] target) return;
+                    JobImageLocationRequested?.Invoke(target[0], target[1]);
+                };
+                card.Controls.Add(button);
+            }
+            button.Tag = new[] { jobId, faction };
+            button.Text = "定位形象";
+            _diagnosticTips.SetToolTip(button,
+                $"跳转到图片设定 / S 形象，定位 {factionName} 兵种形象 S_{jobId * 3 + faction + 1:000}。");
+        }
         async Task<ResourcePreviewAnimation> Icon(bool strategy, int id, CancellationToken cancellation)
         {
             // Catalog discovery and archive decoding both stay off the UI thread.
@@ -243,6 +302,11 @@ public sealed partial class BusinessEditorPanel
                 var verifiedR = _workspace.Documents.TryGetValue("person-r-assign", out var r) && r.Definition.Capability == TableCapability.Editable;
                 var verifiedS = _workspace.Documents.TryGetValue("person-s-assign", out var s) && s.Definition.Capability == TableCapability.Editable;
                 Card($"Face:{face}", $"头像 {face}", cancellation => Still("Face", face, cancellation));
+                if (ShowHalfBodyPreview)
+                {
+                    var halfBodyImage = ResourceCatalogAdapter.HalfBodyImageNumber(face);
+                    Card($"Fb:{halfBodyImage}", $"半身像 {halfBodyImage}", cancellation => Still("Fb.e5", halfBodyImage, cancellation));
+                }
                 Card($"R:{rId}:{verifiedR}", $"R {rId}", cancellation => verifiedR && rId >= 0 ? Still("Pmapobj.e5", rId, cancellation) : Task.FromResult(new ResourcePreviewAnimation([], 160, "R形象指定缺少布局证据")));
                 Card($"S:{(verifiedS ? sId : 0)}:{(verifiedS && sId != 0 ? 0 : job)}:mov:0", verifiedS ? $"S {sId}" : "默认S", cancellation => _resources.DecodeCharacterSAsync(root, verifiedS ? sId : 0, job, 1, cancellation));
                 break;
@@ -251,8 +315,9 @@ public sealed partial class BusinessEditorPanel
                 {
                     var slot = faction;
                     var name = new[] { "我军", "友军", "敌军" }[slot];
-                    Card($"JobS:{entityId}:{slot}:mov:0", $"{name} · S_{entityId * 3 + slot + 1:000}",
+                    var card = Card($"JobS:{entityId}:{slot}:mov:0", $"{name} · S_{entityId * 3 + slot + 1:000}",
                         cancellation => _resources.DecodeJobSFirstFrameAsync(root, entityId, slot, cancellation));
+                    JobJumpButton(card, slot, entityId, slot, name);
                 }
                 break;
             case BusinessPageKind.Items:

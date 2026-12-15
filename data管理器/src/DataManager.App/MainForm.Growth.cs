@@ -40,7 +40,7 @@ public sealed partial class MainForm : IWorkspaceDraftParticipant
 
     private void ShowTransformView()
     {
-        _engineDetail.Visible = false; _engineItemAssignments.Visible = false; _engineJobAssignments.Visible = false;
+        _engineDetail.Visible = false; _engineItemAssignments.Visible = false; _engineJobAssignments.Visible = false; _enginePersonAssignments.Visible = false;
         _constantPanel.Visible = false; _grid.Visible = false; _businessEditor.Visible = false; _imageEditor.Visible = false;
         _entityList.Visible = true; _quickLookup.Visible = true;
         _engineOnlyWithCalls.Visible = false; _engineCancelScan.Visible = false;
@@ -197,8 +197,8 @@ public sealed partial class MainForm : IWorkspaceDraftParticipant
         {
             if (_engineReport == null) throw new InvalidDataException("引擎特效草稿缺少扫描基线。");
             var assignment = HasEngineAssignmentChanges && _engineAssignmentDraft is { } draft
-                ? _engineAssignmentService.BuildPreview(_workspace, _engineReport, draft, _engineDetail.HasPendingEquipmentUnbind) : null;
-            var detail = _engineDetail.HasPendingChanges ? _engineDetail.BuildPendingPreview(deferEquipmentFfGuard: assignment != null) : null;
+                ? _engineAssignmentService.BuildPreview(_workspace, _engineReport, draft, _engineDetail.HasPendingEquipmentUnbind, allowWorkspaceDirty: true) : null;
+            var detail = _engineDetail.HasPendingChanges ? _engineDetail.BuildPendingPreview(deferEquipmentFfGuard: assignment != null, allowWorkspaceDirty: true) : null;
             var errors = (detail?.Errors ?? []).Concat(assignment?.Errors ?? []).ToArray();
             if (errors.Length > 0) throw new InvalidDataException(string.Join(Environment.NewLine, errors));
             candidates.AddRange(detail?.Candidates ?? []); candidates.AddRange(assignment?.Candidates ?? []);

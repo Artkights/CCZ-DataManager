@@ -1,0 +1,1394 @@
+{
+  "schemaVersion": 1,
+  "profile": "ccz-6.4",
+  "displayName": "曹操传 6.4 洗隋基底",
+  "canvas": {
+    "logicalWidth": 640,
+    "logicalHeight": 480,
+    "width": 960,
+    "height": 720,
+    "imageScale": 1.5,
+    "dluScale": 2.25,
+    "dluScaleDerived": true,
+    "fontPoint": 9,
+    "origin": "client"
+  },
+  "scenes": [
+    {
+      "id": "S01",
+      "name": "标题/开局",
+      "group": "全屏",
+      "kind": "Title",
+      "width": 640,
+      "height": 440,
+      "notes": "背景 = Logo.e5 第 1 条（640×400 JPEG）；四项菜单文字烘焙在图内，只能改图、移动热区。",
+      "layers": [
+        {
+          "id": "bg",
+          "name": "背景",
+          "kind": "EngineBackground",
+          "z": 0
+        },
+        {
+          "id": "dlg",
+          "name": "对话框",
+          "kind": "Dialog",
+          "z": 20
+        },
+        {
+          "id": "hint",
+          "name": "自绘热区",
+          "kind": "Hint",
+          "z": 80
+        },
+        {
+          "id": "ref",
+          "name": "参考",
+          "kind": "Reference",
+          "z": 90,
+          "opacity": 0.35
+        }
+      ],
+      "nodes": [
+        {
+          "key": "S01.bg.logo1",
+          "kind": "BackgroundImage",
+          "layer": "bg",
+          "source": {
+            "kind": "e5",
+            "file": "Logo.e5",
+            "index": 1
+          },
+          "rect": {
+            "x": 0,
+            "y": 0,
+            "cx": 640,
+            "cy": 400
+          },
+          "space": "scene",
+          "edit": "AssetOnly",
+          "notes": "标题背景（640×400）"
+        },
+        {
+          "key": "S01.dlg.193",
+          "kind": "Dialog",
+          "layer": "dlg",
+          "source": {
+            "kind": "dialog",
+            "dialogKey": "193"
+          },
+          "rect": {
+            "x": 0,
+            "y": 0,
+            "cx": 135,
+            "cy": 95
+          },
+          "space": "dialog-dlu",
+          "edit": "Editable",
+          "notes": "标题提示框",
+          "placement": {
+            "mode": "center"
+          }
+        },
+        {
+          "key": "S01.hint.item1",
+          "kind": "Region",
+          "layer": "hint",
+          "hint": "title.menu.item1.hit",
+          "source": {
+            "kind": "hint"
+          },
+          "rect": {
+            "x": 0,
+            "y": 0,
+            "cx": 1,
+            "cy": 1
+          },
+          "edit": "ReferenceOnly",
+          "notes": "刀兵初现（热区，文字烘焙在图内）"
+        },
+        {
+          "key": "S01.hint.item2",
+          "kind": "Region",
+          "layer": "hint",
+          "hint": "title.menu.item2.hit",
+          "source": {
+            "kind": "hint"
+          },
+          "rect": {
+            "x": 0,
+            "y": 0,
+            "cx": 1,
+            "cy": 1
+          },
+          "edit": "ReferenceOnly",
+          "notes": "烽烟再起"
+        },
+        {
+          "key": "S01.hint.item3",
+          "kind": "Region",
+          "layer": "hint",
+          "hint": "title.menu.item3.hit",
+          "source": {
+            "kind": "hint"
+          },
+          "rect": {
+            "x": 0,
+            "y": 0,
+            "cx": 1,
+            "cy": 1
+          },
+          "edit": "ReferenceOnly",
+          "notes": "沙场点兵"
+        },
+        {
+          "key": "S01.hint.item4",
+          "kind": "Region",
+          "layer": "hint",
+          "hint": "title.menu.item4.hit",
+          "source": {
+            "kind": "hint"
+          },
+          "rect": {
+            "x": 0,
+            "y": 0,
+            "cx": 1,
+            "cy": 1
+          },
+          "edit": "ReferenceOnly",
+          "notes": "南山放马"
+        }
+      ],
+      "clientWidth": 640,
+      "clientHeight": 440
+    },
+    {
+      "id": "S02",
+      "name": "读档/存档与系统弹窗",
+      "group": "界面",
+      "kind": "DialogScene",
+      "frameNode": "S02.dlg.337",
+      "layers": [
+        {
+          "id": "dlg",
+          "name": "对话框",
+          "kind": "Dialog",
+          "z": 20
+        },
+        {
+          "id": "ref",
+          "name": "参考",
+          "kind": "Reference",
+          "z": 90,
+          "opacity": 0.35
+        }
+      ],
+      "nodes": [
+        {
+          "key": "S02.dlg.337",
+          "kind": "Dialog",
+          "layer": "dlg",
+          "source": {
+            "kind": "dialog",
+            "dialogKey": "337"
+          },
+          "rect": {
+            "x": 0,
+            "y": 0,
+            "cx": 392,
+            "cy": 139
+          },
+          "space": "dialog-dlu",
+          "edit": "Editable",
+          "coverage": "MovedByCode",
+          "notes": "读取进度；翻页按钮按窗口重排",
+          "placement": {
+            "mode": "center"
+          }
+        },
+        {
+          "key": "S02.dlg.340",
+          "kind": "Dialog",
+          "layer": "dlg",
+          "source": {
+            "kind": "dialog",
+            "dialogKey": "340"
+          },
+          "rect": {
+            "x": 0,
+            "y": 0,
+            "cx": 121,
+            "cy": 57
+          },
+          "space": "dialog-dlu",
+          "edit": "Editable",
+          "notes": "确认框（是/否）（默认隐藏，可在节点面板切换预览）",
+          "placement": {
+            "mode": "center"
+          },
+          "visible": false
+        },
+        {
+          "key": "S02.dlg.346",
+          "kind": "Dialog",
+          "layer": "dlg",
+          "source": {
+            "kind": "dialog",
+            "dialogKey": "346"
+          },
+          "rect": {
+            "x": 0,
+            "y": 0,
+            "cx": 122,
+            "cy": 28
+          },
+          "space": "dialog-dlu",
+          "edit": "Editable",
+          "placement": {
+            "mode": "center"
+          },
+          "visible": false,
+          "notes": "（默认隐藏，可在节点面板切换预览）"
+        },
+        {
+          "key": "S02.dlg.348",
+          "kind": "Dialog",
+          "layer": "dlg",
+          "source": {
+            "kind": "dialog",
+            "dialogKey": "348"
+          },
+          "rect": {
+            "x": 25,
+            "y": 20,
+            "cx": 199,
+            "cy": 71
+          },
+          "space": "dialog-dlu",
+          "edit": "Editable",
+          "notes": "版本情报（默认隐藏，可在节点面板切换预览）",
+          "placement": {
+            "mode": "center"
+          },
+          "visible": false
+        },
+        {
+          "key": "S02.dlg.320",
+          "kind": "Dialog",
+          "layer": "dlg",
+          "source": {
+            "kind": "dialog",
+            "dialogKey": "320"
+          },
+          "rect": {
+            "x": 110,
+            "y": 50,
+            "cx": 140,
+            "cy": 53
+          },
+          "space": "dialog-dlu",
+          "edit": "Editable",
+          "notes": "输入数值（默认隐藏，可在节点面板切换预览）",
+          "placement": {
+            "mode": "center"
+          },
+          "visible": false
+        }
+      ],
+      "clientWidth": 640,
+      "clientHeight": 480
+    },
+    {
+      "id": "S03",
+      "name": "环境设定",
+      "group": "界面",
+      "kind": "DialogScene",
+      "frameNode": "S03.dlg.KANKYOU",
+      "layers": [
+        {
+          "id": "dlg",
+          "name": "对话框",
+          "kind": "Dialog",
+          "z": 20
+        },
+        {
+          "id": "ref",
+          "name": "参考",
+          "kind": "Reference",
+          "z": 90,
+          "opacity": 0.35
+        }
+      ],
+      "nodes": [
+        {
+          "key": "S03.dlg.KANKYOU",
+          "kind": "Dialog",
+          "layer": "dlg",
+          "source": {
+            "kind": "dialog",
+            "dialogKey": "KANKYOU"
+          },
+          "rect": {
+            "x": 0,
+            "y": 0,
+            "cx": 220,
+            "cy": 195
+          },
+          "space": "dialog-dlu",
+          "edit": "Editable",
+          "notes": "控件显示副本与生效副本分离；21 条开关文本在 exe 0x4BEEC0",
+          "placement": {
+            "mode": "center"
+          }
+        }
+      ],
+      "clientWidth": 640,
+      "clientHeight": 480
+    },
+    {
+      "id": "S04",
+      "name": "武将情报",
+      "group": "界面",
+      "kind": "DialogScene",
+      "frameNode": "S04.dlg.166",
+      "layers": [
+        {
+          "id": "dlg",
+          "name": "对话框",
+          "kind": "Dialog",
+          "z": 20
+        },
+        {
+          "id": "sub",
+          "name": "子页",
+          "kind": "SubPanel",
+          "z": 30
+        },
+        {
+          "id": "ref",
+          "name": "参考",
+          "kind": "Reference",
+          "z": 90,
+          "opacity": 0.35
+        }
+      ],
+      "nodes": [
+        {
+          "key": "S04.dlg.166",
+          "kind": "Dialog",
+          "layer": "dlg",
+          "source": {
+            "kind": "dialog",
+            "dialogKey": "166"
+          },
+          "rect": {
+            "x": 360,
+            "y": 10,
+            "cx": 318,
+            "cy": 272
+          },
+          "space": "dialog-dlu",
+          "edit": "Editable",
+          "coverage": "CreatedByCode",
+          "notes": "运行时新建列表 2500/2501；子页由代码切换",
+          "placement": {
+            "mode": "center"
+          }
+        },
+        {
+          "key": "S04.pg.179",
+          "kind": "ChildDialog",
+          "layer": "sub",
+          "parent": "S04.dlg.166",
+          "source": {
+            "kind": "dialog",
+            "dialogKey": "179"
+          },
+          "rect": {
+            "x": 1,
+            "y": 15,
+            "cx": 122,
+            "cy": 228
+          },
+          "space": "parent-dlu",
+          "edit": "Editable",
+          "notes": "装备页（派生归属，待反汇编确认）",
+          "placement": {
+            "mode": "parent"
+          }
+        },
+        {
+          "key": "S04.pg.200",
+          "kind": "ChildDialog",
+          "layer": "sub",
+          "parent": "S04.dlg.166",
+          "source": {
+            "kind": "dialog",
+            "dialogKey": "200"
+          },
+          "rect": {
+            "x": 0,
+            "y": 0,
+            "cx": 122,
+            "cy": 228
+          },
+          "space": "parent-dlu",
+          "edit": "Editable",
+          "placement": {
+            "mode": "parent"
+          }
+        },
+        {
+          "key": "S04.pg.284",
+          "kind": "ChildDialog",
+          "layer": "sub",
+          "parent": "S04.dlg.166",
+          "source": {
+            "kind": "dialog",
+            "dialogKey": "284"
+          },
+          "rect": {
+            "x": 0,
+            "y": 0,
+            "cx": 123,
+            "cy": 228
+          },
+          "space": "parent-dlu",
+          "edit": "Editable",
+          "placement": {
+            "mode": "parent"
+          }
+        }
+      ],
+      "clientWidth": 640,
+      "clientHeight": 480
+    },
+    {
+      "id": "S05",
+      "name": "部队情报一览",
+      "group": "界面",
+      "kind": "DialogScene",
+      "frameNode": "S05.dlg.186",
+      "layers": [
+        {
+          "id": "dlg",
+          "name": "对话框",
+          "kind": "Dialog",
+          "z": 20
+        },
+        {
+          "id": "ref",
+          "name": "参考",
+          "kind": "Reference",
+          "z": 90,
+          "opacity": 0.35
+        }
+      ],
+      "nodes": [
+        {
+          "key": "S05.dlg.186",
+          "kind": "Dialog",
+          "layer": "dlg",
+          "source": {
+            "kind": "dialog",
+            "dialogKey": "186"
+          },
+          "rect": {
+            "x": 0,
+            "y": 0,
+            "cx": 383,
+            "cy": 220
+          },
+          "space": "dialog-dlu",
+          "edit": "Editable",
+          "notes": "列表 1026 + 切换 1033/1034",
+          "placement": {
+            "mode": "center"
+          }
+        },
+        {
+          "key": "S05.dlg.167",
+          "kind": "Dialog",
+          "layer": "dlg",
+          "source": {
+            "kind": "dialog",
+            "dialogKey": "167"
+          },
+          "rect": {
+            "x": 270,
+            "y": 400,
+            "cx": 352,
+            "cy": 267
+          },
+          "space": "dialog-dlu",
+          "edit": "Editable",
+          "placement": {
+            "mode": "center"
+          },
+          "visible": false,
+          "notes": "（默认隐藏，可在节点面板切换预览）"
+        }
+      ],
+      "clientWidth": 640,
+      "clientHeight": 480
+    },
+    {
+      "id": "S06",
+      "name": "道具一览与扩展面板",
+      "group": "界面",
+      "kind": "DialogScene",
+      "frameNode": "S06.dlg.325",
+      "layers": [
+        {
+          "id": "dlg",
+          "name": "对话框",
+          "kind": "Dialog",
+          "z": 20
+        },
+        {
+          "id": "ref",
+          "name": "参考",
+          "kind": "Reference",
+          "z": 90,
+          "opacity": 0.35
+        }
+      ],
+      "nodes": [
+        {
+          "key": "S06.dlg.325",
+          "kind": "Dialog",
+          "layer": "dlg",
+          "source": {
+            "kind": "dialog",
+            "dialogKey": "325"
+          },
+          "rect": {
+            "x": 0,
+            "y": 0,
+            "cx": 318,
+            "cy": 211
+          },
+          "space": "dialog-dlu",
+          "edit": "Editable",
+          "placement": {
+            "mode": "center"
+          }
+        },
+        {
+          "key": "S06.dlg.343",
+          "kind": "Dialog",
+          "layer": "dlg",
+          "source": {
+            "kind": "dialog",
+            "dialogKey": "343"
+          },
+          "rect": {
+            "x": 0,
+            "y": 0,
+            "cx": 187,
+            "cy": 89
+          },
+          "space": "dialog-dlu",
+          "edit": "Editable",
+          "notes": "说明介绍（本基底为空模板）（默认隐藏，可在节点面板切换预览）",
+          "placement": {
+            "mode": "center"
+          },
+          "visible": false
+        },
+        {
+          "key": "S06.dlg.344",
+          "kind": "Dialog",
+          "layer": "dlg",
+          "source": {
+            "kind": "dialog",
+            "dialogKey": "344"
+          },
+          "rect": {
+            "x": 0,
+            "y": 0,
+            "cx": 443,
+            "cy": 235
+          },
+          "space": "dialog-dlu",
+          "edit": "Editable",
+          "notes": "扩展系统面板（89 控件）（默认隐藏，可在节点面板切换预览）",
+          "placement": {
+            "mode": "center"
+          },
+          "visible": false
+        }
+      ],
+      "clientWidth": 640,
+      "clientHeight": 480
+    },
+    {
+      "id": "S07",
+      "name": "策略/道具选择（行动菜单）",
+      "group": "战斗",
+      "kind": "DialogScene",
+      "frameNode": "S07.dlg.282",
+      "layers": [
+        {
+          "id": "dlg",
+          "name": "对话框",
+          "kind": "Dialog",
+          "z": 20
+        },
+        {
+          "id": "ref",
+          "name": "参考",
+          "kind": "Reference",
+          "z": 90,
+          "opacity": 0.35
+        }
+      ],
+      "nodes": [
+        {
+          "key": "S07.dlg.279",
+          "kind": "Dialog",
+          "layer": "dlg",
+          "source": {
+            "kind": "dialog",
+            "dialogKey": "279"
+          },
+          "rect": {
+            "x": 0,
+            "y": 0,
+            "cx": 55,
+            "cy": 84
+          },
+          "space": "dialog-dlu",
+          "edit": "ReferenceOnly",
+          "coverage": "MovedByCode",
+          "notes": "行动菜单随光标浮动，不能写死坐标（编辑页框为 282，默认隐藏）",
+          "placement": {
+            "mode": "center"
+          },
+          "visible": false
+        },
+        {
+          "key": "S07.dlg.282",
+          "kind": "Dialog",
+          "layer": "dlg",
+          "source": {
+            "kind": "dialog",
+            "dialogKey": "282"
+          },
+          "rect": {
+            "x": 0,
+            "y": 0,
+            "cx": 161,
+            "cy": 191
+          },
+          "space": "dialog-dlu",
+          "edit": "Editable",
+          "notes": "策略选择（页框）",
+          "placement": {
+            "mode": "center"
+          },
+          "visible": true
+        },
+        {
+          "key": "S07.dlg.242",
+          "kind": "Dialog",
+          "layer": "dlg",
+          "source": {
+            "kind": "dialog",
+            "dialogKey": "242"
+          },
+          "rect": {
+            "x": 0,
+            "y": 0,
+            "cx": 170,
+            "cy": 181
+          },
+          "space": "dialog-dlu",
+          "edit": "Editable",
+          "notes": "道具选择（默认隐藏，可在节点面板切换预览）",
+          "placement": {
+            "mode": "center"
+          },
+          "visible": false
+        },
+        {
+          "key": "S07.dlg.331",
+          "kind": "Dialog",
+          "layer": "dlg",
+          "source": {
+            "kind": "dialog",
+            "dialogKey": "331"
+          },
+          "rect": {
+            "x": 0,
+            "y": 0,
+            "cx": 53,
+            "cy": 56
+          },
+          "space": "dialog-dlu",
+          "edit": "Editable",
+          "placement": {
+            "mode": "center"
+          },
+          "visible": false,
+          "notes": "（默认隐藏，可在节点面板切换预览）"
+        },
+        {
+          "key": "S07.dlg.297",
+          "kind": "Dialog",
+          "layer": "dlg",
+          "source": {
+            "kind": "dialog",
+            "dialogKey": "297"
+          },
+          "rect": {
+            "x": 0,
+            "y": 0,
+            "cx": 53,
+            "cy": 56
+          },
+          "space": "dialog-dlu",
+          "edit": "Editable",
+          "placement": {
+            "mode": "center"
+          },
+          "visible": false,
+          "notes": "（默认隐藏，可在节点面板切换预览）"
+        },
+        {
+          "key": "S07.dlg.335",
+          "kind": "Dialog",
+          "layer": "dlg",
+          "source": {
+            "kind": "dialog",
+            "dialogKey": "335"
+          },
+          "rect": {
+            "x": 0,
+            "y": 0,
+            "cx": 393,
+            "cy": 257
+          },
+          "space": "dialog-dlu",
+          "edit": "Editable",
+          "placement": {
+            "mode": "center"
+          },
+          "visible": false,
+          "notes": "（默认隐藏，可在节点面板切换预览）"
+        }
+      ],
+      "clientWidth": 640,
+      "clientHeight": 480
+    },
+    {
+      "id": "S08",
+      "name": "买进",
+      "group": "经济",
+      "kind": "DialogScene",
+      "frameNode": "S08.dlg.327",
+      "layers": [
+        {
+          "id": "dlg",
+          "name": "对话框",
+          "kind": "Dialog",
+          "z": 20
+        },
+        {
+          "id": "ref",
+          "name": "参考",
+          "kind": "Reference",
+          "z": 90,
+          "opacity": 0.35
+        }
+      ],
+      "nodes": [
+        {
+          "key": "S08.dlg.327",
+          "kind": "Dialog",
+          "layer": "dlg",
+          "source": {
+            "kind": "dialog",
+            "dialogKey": "327"
+          },
+          "rect": {
+            "x": 0,
+            "y": 0,
+            "cx": 452,
+            "cy": 258
+          },
+          "space": "dialog-dlu",
+          "edit": "Editable",
+          "notes": "62 控件；两张列表 + 页签 1389 + 现金 1141；列表项 owner-draw",
+          "placement": {
+            "mode": "center"
+          }
+        }
+      ],
+      "clientWidth": 640,
+      "clientHeight": 480
+    },
+    {
+      "id": "S09",
+      "name": "卖出",
+      "group": "经济",
+      "kind": "DialogScene",
+      "frameNode": "S09.dlg.329",
+      "layers": [
+        {
+          "id": "dlg",
+          "name": "对话框",
+          "kind": "Dialog",
+          "z": 20
+        },
+        {
+          "id": "ref",
+          "name": "参考",
+          "kind": "Reference",
+          "z": 90,
+          "opacity": 0.35
+        }
+      ],
+      "nodes": [
+        {
+          "key": "S09.dlg.329",
+          "kind": "Dialog",
+          "layer": "dlg",
+          "source": {
+            "kind": "dialog",
+            "dialogKey": "329"
+          },
+          "rect": {
+            "x": 0,
+            "y": 0,
+            "cx": 317,
+            "cy": 227
+          },
+          "space": "dialog-dlu",
+          "edit": "Editable",
+          "placement": {
+            "mode": "center"
+          }
+        }
+      ],
+      "clientWidth": 640,
+      "clientHeight": 480
+    },
+    {
+      "id": "S10",
+      "name": "装备",
+      "group": "经济",
+      "kind": "DialogScene",
+      "frameNode": "S10.dlg.328",
+      "layers": [
+        {
+          "id": "dlg",
+          "name": "对话框",
+          "kind": "Dialog",
+          "z": 20
+        },
+        {
+          "id": "ref",
+          "name": "参考",
+          "kind": "Reference",
+          "z": 90,
+          "opacity": 0.35
+        }
+      ],
+      "nodes": [
+        {
+          "key": "S10.dlg.328",
+          "kind": "Dialog",
+          "layer": "dlg",
+          "source": {
+            "kind": "dialog",
+            "dialogKey": "328"
+          },
+          "rect": {
+            "x": 0,
+            "y": 0,
+            "cx": 452,
+            "cy": 273
+          },
+          "space": "dialog-dlu",
+          "edit": "Editable",
+          "placement": {
+            "mode": "center"
+          }
+        },
+        {
+          "key": "S10.dlg.179",
+          "kind": "Dialog",
+          "layer": "dlg",
+          "source": {
+            "kind": "dialog",
+            "dialogKey": "179"
+          },
+          "rect": {
+            "x": 0,
+            "y": 0,
+            "cx": 122,
+            "cy": 228
+          },
+          "space": "dialog-dlu",
+          "edit": "Editable",
+          "notes": "装备页；与 S04 共用同一模板（默认隐藏，可在节点面板切换预览）",
+          "placement": {
+            "mode": "center"
+          },
+          "visible": false
+        }
+      ],
+      "clientWidth": 640,
+      "clientHeight": 480
+    },
+    {
+      "id": "S11",
+      "name": "练武场",
+      "group": "经济",
+      "kind": "DialogScene",
+      "frameNode": "S11.dlg.330",
+      "layers": [
+        {
+          "id": "dlg",
+          "name": "对话框",
+          "kind": "Dialog",
+          "z": 20
+        },
+        {
+          "id": "ref",
+          "name": "参考",
+          "kind": "Reference",
+          "z": 90,
+          "opacity": 0.35
+        }
+      ],
+      "nodes": [
+        {
+          "key": "S11.dlg.330",
+          "kind": "Dialog",
+          "layer": "dlg",
+          "source": {
+            "kind": "dialog",
+            "dialogKey": "330"
+          },
+          "rect": {
+            "x": 0,
+            "y": 0,
+            "cx": 250,
+            "cy": 151
+          },
+          "space": "dialog-dlu",
+          "edit": "Editable",
+          "coverage": "MovedByCode",
+          "notes": "运行时 MoveWindow(0x12C,0x7F+0x36*i,0x48,0x16) 并隐藏 1290",
+          "placement": {
+            "mode": "center"
+          }
+        },
+        {
+          "key": "S11.dlg.285",
+          "kind": "Dialog",
+          "layer": "dlg",
+          "source": {
+            "kind": "dialog",
+            "dialogKey": "285"
+          },
+          "rect": {
+            "x": 270,
+            "y": 400,
+            "cx": 176,
+            "cy": 157
+          },
+          "space": "dialog-dlu",
+          "edit": "Editable",
+          "placement": {
+            "mode": "center"
+          },
+          "visible": false,
+          "notes": "（默认隐藏，可在节点面板切换预览）"
+        }
+      ],
+      "clientWidth": 640,
+      "clientHeight": 480
+    },
+    {
+      "id": "S12",
+      "name": "功勋分配",
+      "group": "界面",
+      "kind": "DialogScene",
+      "frameNode": "S12.dlg.332",
+      "layers": [
+        {
+          "id": "dlg",
+          "name": "对话框",
+          "kind": "Dialog",
+          "z": 20
+        },
+        {
+          "id": "ref",
+          "name": "参考",
+          "kind": "Reference",
+          "z": 90,
+          "opacity": 0.35
+        }
+      ],
+      "nodes": [
+        {
+          "key": "S12.dlg.332",
+          "kind": "Dialog",
+          "layer": "dlg",
+          "source": {
+            "kind": "dialog",
+            "dialogKey": "332"
+          },
+          "rect": {
+            "x": 0,
+            "y": 0,
+            "cx": 221,
+            "cy": 111
+          },
+          "space": "dialog-dlu",
+          "edit": "Editable",
+          "notes": "1030–1043/2001–2031/1235 为引擎引用的保留 ID",
+          "placement": {
+            "mode": "center"
+          }
+        },
+        {
+          "key": "S12.dlg.333",
+          "kind": "Dialog",
+          "layer": "dlg",
+          "source": {
+            "kind": "dialog",
+            "dialogKey": "333"
+          },
+          "rect": {
+            "x": 0,
+            "y": 0,
+            "cx": 202,
+            "cy": 93
+          },
+          "space": "dialog-dlu",
+          "edit": "Editable",
+          "placement": {
+            "mode": "center"
+          },
+          "visible": false,
+          "notes": "（默认隐藏，可在节点面板切换预览）"
+        },
+        {
+          "key": "S12.dlg.334",
+          "kind": "Dialog",
+          "layer": "dlg",
+          "source": {
+            "kind": "dialog",
+            "dialogKey": "334"
+          },
+          "rect": {
+            "x": 0,
+            "y": 0,
+            "cx": 109,
+            "cy": 40
+          },
+          "space": "dialog-dlu",
+          "edit": "Editable",
+          "placement": {
+            "mode": "center"
+          },
+          "visible": false,
+          "notes": "（默认隐藏，可在节点面板切换预览）"
+        }
+      ],
+      "clientWidth": 640,
+      "clientHeight": 480
+    },
+    {
+      "id": "S13",
+      "name": "出战位置",
+      "group": "战斗",
+      "kind": "DialogScene",
+      "frameNode": "S13.dlg.338",
+      "layers": [
+        {
+          "id": "dlg",
+          "name": "对话框",
+          "kind": "Dialog",
+          "z": 20
+        },
+        {
+          "id": "ref",
+          "name": "参考",
+          "kind": "Reference",
+          "z": 90,
+          "opacity": 0.35
+        }
+      ],
+      "nodes": [
+        {
+          "key": "S13.dlg.338",
+          "kind": "Dialog",
+          "layer": "dlg",
+          "source": {
+            "kind": "dialog",
+            "dialogKey": "338"
+          },
+          "rect": {
+            "x": 0,
+            "y": 0,
+            "cx": 136,
+            "cy": 108
+          },
+          "space": "dialog-dlu",
+          "edit": "Editable",
+          "coverage": "RebuiltByCode",
+          "notes": "1087 是 SetParent 的战场宿主；尺寸由 MoveWindow(0,0,12*w,12*h) 决定",
+          "placement": {
+            "mode": "center"
+          }
+        },
+        {
+          "key": "S13.dlg.336",
+          "kind": "Dialog",
+          "layer": "dlg",
+          "source": {
+            "kind": "dialog",
+            "dialogKey": "336"
+          },
+          "rect": {
+            "x": 0,
+            "y": 0,
+            "cx": 222,
+            "cy": 100
+          },
+          "space": "dialog-dlu",
+          "edit": "Editable",
+          "placement": {
+            "mode": "center"
+          },
+          "visible": false,
+          "notes": "（默认隐藏，可在节点面板切换预览）"
+        },
+        {
+          "key": "S13.dlg.339",
+          "kind": "Dialog",
+          "layer": "dlg",
+          "source": {
+            "kind": "dialog",
+            "dialogKey": "339"
+          },
+          "rect": {
+            "x": 0,
+            "y": 0,
+            "cx": 63,
+            "cy": 57
+          },
+          "space": "dialog-dlu",
+          "edit": "Editable",
+          "placement": {
+            "mode": "center"
+          },
+          "visible": false,
+          "notes": "（默认隐藏，可在节点面板切换预览）"
+        }
+      ],
+      "clientWidth": 640,
+      "clientHeight": 480
+    },
+    {
+      "id": "S14",
+      "name": "战场 HUD",
+      "group": "战斗",
+      "kind": "BattleHud",
+      "notes": "血条/BUFF/异常图标均取自 U_select.e5，位置相对单位原点；锚点框仅作参考。",
+      "layers": [
+        {
+          "id": "engine",
+          "name": "引擎绘制",
+          "kind": "EngineIcon",
+          "z": 10
+        },
+        {
+          "id": "hint",
+          "name": "锚点参考",
+          "kind": "Hint",
+          "z": 80
+        },
+        {
+          "id": "ref",
+          "name": "参考",
+          "kind": "Reference",
+          "z": 90,
+          "opacity": 0.35
+        }
+      ],
+      "nodes": [
+        {
+          "key": "S14.anchor.unit",
+          "kind": "Anchor",
+          "layer": "hint",
+          "anchor": "center",
+          "source": {
+            "kind": "engine"
+          },
+          "rect": {
+            "x": -24,
+            "y": -64,
+            "cx": 48,
+            "cy": 48
+          },
+          "space": "anchor-px",
+          "edit": "ReferenceOnly",
+          "notes": "单位锚点（形象 48×48 画在格上方约 1 格）"
+        },
+        {
+          "key": "S14.bar",
+          "kind": "Icon",
+          "layer": "engine",
+          "source": {
+            "kind": "e5",
+            "file": "U_select.e5",
+            "index": 16
+          },
+          "rect": {
+            "x": 0,
+            "y": 42,
+            "cx": 48,
+            "cy": 5
+          },
+          "space": "anchor-px",
+          "edit": "AssetOnly",
+          "notes": "血条底框：取 48×10 图的下 5 行；填充 x+4 起、长度 max(1,HP×40/max)"
+        },
+        {
+          "key": "S14.buff",
+          "kind": "Icon",
+          "layer": "engine",
+          "source": {
+            "kind": "e5",
+            "file": "U_select.e5",
+            "index": 16
+          },
+          "rect": {
+            "x": 0,
+            "y": 0,
+            "cx": 48,
+            "cy": 30
+          },
+          "space": "anchor-px",
+          "edit": "AssetOnly",
+          "notes": "BUFF 六箭头：攻/防/精 (0,0/15/30)，爆/士/移 (36,0/15/30)，每格 12×12"
+        },
+        {
+          "key": "S14.abnormal",
+          "kind": "Icon",
+          "layer": "engine",
+          "source": {
+            "kind": "e5",
+            "file": "U_select.e5",
+            "index": 18
+          },
+          "rect": {
+            "x": 4,
+            "y": 0,
+            "cx": 16,
+            "cy": 16
+          },
+          "space": "anchor-px",
+          "edit": "AssetOnly",
+          "notes": "异常状态图标 16×16"
+        },
+        {
+          "key": "S14.dlg.279",
+          "kind": "Dialog",
+          "layer": "engine",
+          "source": {
+            "kind": "dialog",
+            "dialogKey": "279"
+          },
+          "rect": {
+            "x": 0,
+            "y": 0,
+            "cx": 55,
+            "cy": 84
+          },
+          "space": "dialog-dlu",
+          "edit": "ReferenceOnly",
+          "coverage": "MovedByCode",
+          "notes": "行动菜单，随光标浮动",
+          "placement": {
+            "mode": "center"
+          }
+        }
+      ],
+      "clientWidth": 640,
+      "clientHeight": 480
+    },
+    {
+      "id": "S15",
+      "name": "过场/结局",
+      "group": "全屏",
+      "kind": "Image",
+      "width": 640,
+      "height": 400,
+      "notes": "Logo.e5 第 7/8 条为结局/战败背景；End.avi 为结局动画。",
+      "layers": [
+        {
+          "id": "bg",
+          "name": "背景",
+          "kind": "EngineBackground",
+          "z": 0
+        },
+        {
+          "id": "ref",
+          "name": "参考",
+          "kind": "Reference",
+          "z": 90,
+          "opacity": 0.35
+        }
+      ],
+      "nodes": [
+        {
+          "key": "S15.bg.end7",
+          "kind": "BackgroundImage",
+          "layer": "bg",
+          "source": {
+            "kind": "e5",
+            "file": "Logo.e5",
+            "index": 7
+          },
+          "rect": {
+            "x": 0,
+            "y": 0,
+            "cx": 640,
+            "cy": 400
+          },
+          "space": "scene",
+          "edit": "AssetOnly",
+          "notes": "结局背景"
+        },
+        {
+          "key": "S15.bg.end8",
+          "kind": "BackgroundImage",
+          "layer": "bg",
+          "source": {
+            "kind": "e5",
+            "file": "Logo.e5",
+            "index": 8
+          },
+          "rect": {
+            "x": 0,
+            "y": 0,
+            "cx": 640,
+            "cy": 400
+          },
+          "space": "scene",
+          "edit": "AssetOnly",
+          "notes": "战败背景"
+        }
+      ],
+      "clientWidth": 640,
+      "clientHeight": 400
+    }
+  ]
+}

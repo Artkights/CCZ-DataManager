@@ -9,9 +9,10 @@ public sealed partial class MainForm
     internal Func<string, IReadOnlyList<EngineEffectJobSlot>, int?>? AssignmentSlotChoiceForSmokeTest { get; set; }
     internal Func<string, int?, int?>? AssignmentValueForSmokeTest { get; set; }
 
-    private string PreparationKey(bool isJob, EngineEffectAssignmentEffect effect)
-        => $"{isJob}:{(isJob ? _engineSelectedJob : _engineSelectedItem)}:{effect.Key}:" +
-           string.Join(',', effect.ItemSelectors) + ":" + string.Join(',', effect.JobSlots.Select(slot => $"{slot.JobId}/{slot.Value}"));
+    private string PreparationKey(bool isJob, bool isPerson, EngineEffectAssignmentEffect effect)
+        => $"{(isPerson ? "person" : isJob ? "job" : "item")}:{(isPerson ? _engineSelectedPerson : isJob ? _engineSelectedJob : _engineSelectedItem)}:{effect.Key}:" +
+           string.Join(',', effect.ItemSelectors) + ":" + string.Join(',', effect.JobSlots.Select(slot => $"{slot.JobId}/{slot.Value}")) +
+           ":" + string.Join(',', effect.PersonSlots.Select(slot => $"{slot.PersonId}/{slot.Value}"));
 
     private IReadOnlyList<string> CurrentItemOwners(EngineEffectAssignmentEffect effect)
     {
@@ -24,15 +25,24 @@ public sealed partial class MainForm
         }).Select(item => item.Display).ToArray();
     }
 
-    private bool PrepareEnginePoolSelection(bool isJob, EngineAssignmentDisplayRow row)
+    private bool PrepareEnginePoolSelection(bool isJob, bool isPerson, EngineAssignmentDisplayRow row)
     {
         if (_engineAssignmentDraft is not { } draft || !row.Selectable) return false;
         var effect = _engineAssignmentService.GetEffects(draft).FirstOrDefault(effect => effect.Key == row.Key);
         if (effect == null) return false;
-        var key = PreparationKey(isJob, effect);
+        var key = PreparationKey(isJob, isPerson, effect);
         if (_enginePreparedAssignments.ContainsKey(key)) return true;
         int? replacement = null;
-        if (!isJob)
+        if (isPerson)
+        {
+            if (effect.IsPersonPoolFull)
+            {
+                MessageBox.Show(this, $"{effect.Name} 的 {effect.PersonSlots.Count} 个人物槽均已占用。请先在已分配列表卸下一个槽，再加入新人物。",
+                    "人物槽已满", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                return false;
+            }
+        }
+        else if (!isJob)
         {
             var owners = CurrentItemOwners(effect);
             if (owners.Count > 0 && !ConfirmEngineAssignment(

@@ -26,15 +26,17 @@ public sealed class EngineAssignmentPanel : UserControl
     private int _selectionRevision;
     public Func<EngineAssignmentDisplayRow, bool>? PreparePoolSelection { get; set; }
     public bool IsJob { get; }
+    public bool IsPerson { get; }
     public event EventHandler<EngineAssignmentRowEventArgs>? BindRequested;
     public event EventHandler<EngineAssignmentRowEventArgs>? UnbindRequested;
     public event EventHandler<EngineAssignmentRowEventArgs>? ValueRequested;
     public event EventHandler? CommitRequested;
     public event EventHandler? DiscardRequested;
 
-    public EngineAssignmentPanel(bool isJob)
+    public EngineAssignmentPanel(bool isJob, bool isPerson = false)
     {
         IsJob = isJob;
+        IsPerson = isPerson;
         Dock = DockStyle.Fill;
         Padding = new Padding(2, 4, 2, 0);
         var commands = new FlowLayoutPanel { Dock = DockStyle.Top, Height = 36, WrapContents = false, AutoScroll = true };
@@ -72,8 +74,8 @@ public sealed class EngineAssignmentPanel : UserControl
         _value.Click += (_, _) => { if (Selected(_assigned) is { Selectable: true, CanEditValue: true } row) ValueRequested?.Invoke(this, new(row)); };
         _write.Click += (_, _) => CommitRequested?.Invoke(this, EventArgs.Empty);
         _discard.Click += (_, _) => DiscardRequested?.Invoke(this, EventArgs.Empty);
-        _tips.SetToolTip(_pool, "选中时查看占用并准备分配，双击才加入草稿；灰色条目仅供查看来源，不能分配。" + (isJob ? "名称末尾 *2/*1/*0 表示空余兵种槽；只有 *0 显示红色。满槽选中时先选替换槽。" : string.Empty));
-        _tips.SetToolTip(_value, isJob ? "修改选中兵种槽的特效值。" : "宝物数值由物品共用参数决定，详见下方来源说明。");
+        _tips.SetToolTip(_pool, "选中时查看占用并准备分配，双击才加入草稿；灰色条目仅供查看来源，不能分配。" + (isPerson ? "名称末尾 *n 表示空余人物槽；只有 *0 显示红色。满槽选中时先选替换槽。" : isJob ? "名称末尾 *2/*1/*0 表示空余兵种槽；只有 *0 显示红色。满槽选中时先选替换槽。" : string.Empty));
+        _tips.SetToolTip(_value, isPerson ? "修改选中人物槽的特效值；6.4/6.5 本行人物/兵种共用N，改一处会同步整行。" : isJob ? "修改选中兵种槽的特效值。" : "宝物数值由物品共用参数决定，详见下方来源说明。");
         _value.Visible = true;
     }
 
@@ -102,7 +104,7 @@ public sealed class EngineAssignmentPanel : UserControl
 
     public void ShowEmpty(string message)
     {
-        BindEntity(IsJob ? "兵种特效" : "宝物特效", message, [], [], false);
+        BindEntity(IsPerson ? "个人特效" : IsJob ? "兵种特效" : "宝物特效", message, [], [], false);
         _details.Text = message;
     }
 

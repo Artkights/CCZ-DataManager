@@ -295,7 +295,7 @@ internal static class EngineEffectUiTests
 
             form.SelectModuleForSmokeTest("__engine");
             var engineTabs = form.EngineSubTabsForSmokeTest;
-            engineTabs.SelectedIndex = 4;
+            engineTabs.SelectedIndex = 5;
             Pump();
             var constants = form.ConstantsForSmokeTest;
             TestSupport.Assert(constants.Visible, "常量页未显示。");
@@ -662,6 +662,32 @@ internal static class EngineEffectUiTests
                             $"引擎扫描-6.4-安全计算-{size.Width}x{size.Height}.png"), ImageFormat.Png);
                     }
                 }
+            }
+
+            // Regression: saving a suffix through the unified workspace path must
+            // succeed even though the engine draft itself makes the workspace dirty.
+            var suffixSaveIndex = FindEffectIndex(list, 0);
+            if (suffixSaveIndex >= 0) list.SelectedIndex = suffixSaveIndex;
+            Pump();
+            var saveSuffixCombo = detail.SuffixComboForSmokeTest;
+            if (saveSuffixCombo.Items.Count > 1 && detail.CurrentEffectId is { } suffixEffectId)
+            {
+                var beforeSuffix = form.EngineReportForSmokeTest?.Effects
+                    .FirstOrDefault(row => row.EffectId == suffixEffectId)?.SuffixByte ?? 0;
+                saveSuffixCombo.SelectedIndex = saveSuffixCombo.SelectedIndex == 0 ? 1 : 0;
+                Pump();
+                TestSupport.Assert(detail.HasPendingChanges, "保存回归：后缀修改没有进入待写入状态。");
+                var saveResult = form.SavePendingForSmokeTest();
+                TestSupport.Assert(saveResult.Saved, "保存回归：后缀保存失败：" + string.Join("；", saveResult.Messages));
+                TestSupport.Assert(!detail.HasPendingChanges, "保存回归：保存成功后仍有引擎待写入草稿。");
+                TestSupport.Assert(!form.WorkspaceForSmokeTest.IsDirty, "保存回归：保存成功后工作区仍有草稿。");
+                var suffixDeadline = DateTime.UtcNow.AddSeconds(60);
+                do { Pump(); } while (form.EngineScanPendingForSmokeTest && DateTime.UtcNow < suffixDeadline);
+                TestSupport.Assert(!form.EngineScanPendingForSmokeTest, "保存回归：后缀保存后的重新扫描未完成。");
+                var afterSave = new EngineEffectScanService().Scan(form.WorkspaceForSmokeTest);
+                var afterRow = afterSave.Effects.FirstOrDefault(row => row.EffectId == suffixEffectId);
+                TestSupport.Assert(afterRow?.SuffixByte is { } savedSuffix && savedSuffix != beforeSuffix,
+                    "保存回归：后缀没有写入磁盘或未刷新。" + $" before={beforeSuffix} after={afterRow?.SuffixByte}");
             }
 
             form.Close();

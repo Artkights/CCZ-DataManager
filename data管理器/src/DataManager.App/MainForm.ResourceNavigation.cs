@@ -36,4 +36,25 @@ public sealed partial class MainForm
             SetStatus("人物图片定位失败：" + ex.Message, true);
         }
     }
+
+    private async void LocateHalfBodyImage(int imageNumber)
+    {
+        try
+        {
+            if (imageNumber < 0) return;
+            var root = _workspace.RootPath;
+            _lastResourceCategory = "Fb";
+            var tab = _moduleTabs.TabPages.Cast<TabPage>().Single(page => Equals(page.Tag, "__resources"));
+            _moduleTabs.SelectedTab = tab;
+            if (!_resourceModule || _workspace.RootPath != root) return;
+            var located = await _imageEditor.LocateLogicalImageAsync("Fb", imageNumber);
+            if (_workspace.RootPath != root || !_resourceModule) return;
+            SetStatus(located ? $"已跳转至图片设定 / Fb.e5 半身像 #{imageNumber}。"
+                : $"未找到半身像 #{imageNumber}，请检查当前项目的 Fb.e5。", !located);
+        }
+        catch (Exception ex) when (ex is ArgumentException or InvalidOperationException or IOException or InvalidDataException)
+        {
+            SetStatus("半身像定位失败：" + ex.Message, true);
+        }
+    }
 }

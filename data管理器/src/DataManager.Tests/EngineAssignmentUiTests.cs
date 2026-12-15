@@ -26,7 +26,7 @@ internal static class EngineAssignmentUiTests
             Pump();
             TestSupport.Assert(!form.EngineScanPendingForSmokeTest, "后台引擎扫描没有及时完成。");
             var subpages = form.EngineSubTabsForSmokeTest;
-            TestSupport.Assert(subpages.TabPages.Count == 5, "引擎扫描必须包含质变设定在内的五个子页。");
+            TestSupport.Assert(subpages.TabPages.Count == 6, "引擎扫描必须包含质变设定在内的六个子页。");
             TestSupport.Assert(subpages.TabPages.Cast<TabPage>()
                     .All(page => page.Text != "战斗公式"), "引擎扫描仍包含战斗公式子页。");
             TestSupport.Assert(subpages.Visible, "引擎扫描子页导航不可见。");
@@ -100,6 +100,20 @@ internal static class EngineAssignmentUiTests
                 var binding = draft.Catalog.Effects.Single(effect => effect.Key == data.Key);
                 if (binding.SharedJobValue && binding.JobSlots.Count > 0)
                     TestSupport.Assert(data.Value == "共用N=" + binding.JobSlots[0].Value, "共享N兵种池没有显示本行实际N。");
+            }
+            subpages.SelectedIndex = 3;
+            Pump();
+            var persons = form.EnginePersonForSmokeTest;
+            TestSupport.Assert(persons.Visible && !jobs.Visible && !items.Visible, "个人子页可见性不正确。");
+            TestSupport.Assert(form.EntityListForSmokeTest.Items.Count == draft.Catalog.Persons.Count, "个人页左列没有同步。");
+            AssertColumns(persons);
+            TestSupport.Assert(persons.PoolGridForSmokeTest.Rows.Count > 0, "个人特效池为空。");
+            foreach (DataGridViewRow row in persons.PoolGridForSmokeTest.Rows)
+            {
+                var data = (EngineAssignmentDisplayRow)row.Tag!;
+                TestSupport.Assert(!data.Full || data.Name.EndsWith("*0", StringComparison.Ordinal), "个人满槽标识不正确。");
+                if (data.Full && data.Selectable) TestSupport.Assert(row.Cells[1].Style.ForeColor == Color.Firebrick, "*0条目没有红色提示。");
+                if (!data.Selectable) TestSupport.Assert(!string.IsNullOrWhiteSpace(data.ReadOnlyReason), "个人灰行没有真实只读原因。");
             }
             subpages.SelectedIndex = 1;
             Pump();

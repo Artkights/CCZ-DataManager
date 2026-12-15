@@ -9,5 +9,6 @@
   <ItemGroup>
     <ProjectReference Include="..\DataManager.Core\DataManager.Core.csproj" />
     <ProjectReference Include="..\DataManager.App\DataManager.App.csproj" />
+    <ProjectReference Include="..\TerrainManager.Components\TerrainManager.Components.csproj" />
   </ItemGroup>
 </Project>

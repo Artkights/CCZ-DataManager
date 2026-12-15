@@ -18,7 +18,7 @@ public sealed class EngineEffectWriteService
     private readonly EngineEffectSlotService _slots = new();
 
     public EngineEffectWritePreview BuildPreview(ProjectWorkspace workspace, EngineEffectScanReport report,
-        EngineEffectWriteRequest request)
+        EngineEffectWriteRequest request, bool allowWorkspaceDirty = false)
     {
         ArgumentNullException.ThrowIfNull(workspace);
         ArgumentNullException.ThrowIfNull(report);
@@ -26,7 +26,7 @@ public sealed class EngineEffectWriteService
         var errors = new List<string>();
         var changes = new List<EngineEffectWriteChange>();
         var files = new Dictionary<string, byte[]>(StringComparer.OrdinalIgnoreCase);
-        if (workspace.IsDirty) errors.Add("存在未保存的数据草稿，请先保存或撤销。");
+        if (workspace.IsDirty && !allowWorkspaceDirty) errors.Add("存在未保存的数据草稿，请先保存或撤销。");
         var callOnly = request.EffectId < 0;
         if (callOnly && (request.NewName != null || request.NewSuffix != null || request.NewDescription != null))
             errors.Add("调用点级写入不能同时修改名称、后缀或说明。");

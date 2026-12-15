@@ -1,3 +1,4 @@
+using System.Buffers.Binary;
 using DataManager.Core.Binary;
 using DataManager.Core.Editing;
 using DataManager.Core.Models;
@@ -7,11 +8,11 @@ namespace DataManager.Core.Scanner;
 public sealed partial class EngineEffectAssignmentService
 {
     public EngineEffectAssignmentPreview BuildPreview(ProjectWorkspace workspace, EngineEffectScanReport report,
-        EngineEffectAssignmentDraft draft, bool ensureEquipmentFfGuard = false)
+        EngineEffectAssignmentDraft draft, bool ensureEquipmentFfGuard = false, bool allowWorkspaceDirty = false)
     {
         var errors = new List<string>();
         var impact = new List<string>();
-        if (workspace.IsDirty) errors.Add("存在未保存的数据草稿，请先保存或撤销。");
+        if (workspace.IsDirty && !allowWorkspaceDirty) errors.Add("存在未保存的数据草稿，请先保存或撤销。");
         if (!draft.HasPendingChanges) errors.Add("没有待写入的分配修改。");
         var before = File.ReadAllBytes(report.ExePath);
         if (!HashService.Sha256(before).Equals(draft.Catalog.ExeSha256, StringComparison.OrdinalIgnoreCase) ||
@@ -67,6 +68,31 @@ public sealed partial class EngineEffectAssignmentService
                     impact.Add($"{effect.Name} 槽{index}：兵种 {original.JobId}/值{original.Value} → {slot.JobId}/值{slot.Value}；" +
                         $"{slot.MatchScope}；当前影响 {string.Join(',', slot.AffectedJobIds)}；" +
                         $"切换同族模式后可能影响 {string.Join(',', slot.PotentialAffectedJobIds)}。");
+            }
+        }
+        foreach (var (key, slots) in draft.PersonTargets)
+        {
+            var effect = draft.Catalog.Effects.FirstOrDefault(effect => effect.Key == key);
+            if (!layout.Verified || effect?.PersonalEffectId is not { } effectId || !effect.CanBindPerson ||
+                slots.Length != layout.PersonIdOffsets.Count || effectId >= layout.RowCount)
+            { errors.Add($"特效{key}没有经过验证的真实人物分配槽。"); continue; }
+            for (var index = 0; index < layout.PersonIdOffsets.Count; index++)
+            {
+                var slot = slots[index];
+                var original = effect.PersonSlots[index];
+                var idOffset = layout.GetPersonIdOffset(effectId, index);
+                var valueOffset = layout.GetPersonValueOffset(effectId, index);
+                if (slot.FileOffset != idOffset || slot.ValueFileOffset != valueOffset ||
+                    slot.PersonId is < 0 or > EngineEffectPersonSlot.FreePersonId || slot.Value is < 0 or > 255)
+                { errors.Add($"{effect.Name} 人物槽{index}的地址或值无效。"); continue; }
+                var beforeId = BinaryPrimitives.ReadUInt16LittleEndian(before.AsSpan(checked((int)idOffset), 2));
+                if (beforeId != original.PersonId || before[checked((int)valueOffset)] != original.Value)
+                { errors.Add($"{effect.Name} 人物槽{index}原字节已变化。"); continue; }
+                BinaryPrimitives.WriteUInt16LittleEndian(after.AsSpan(checked((int)idOffset), 2), checked((ushort)slot.PersonId));
+                after[checked((int)valueOffset)] = (byte)slot.Value;
+                if (slot.PersonId == original.PersonId && slot.Value == original.Value) continue;
+                impact.Add($"{effect.Name} 人物槽{index}：{original.PersonId}/{original.Value} → {slot.PersonId}/{slot.Value}；{slot.MatchScope}" +
+                    (layout.SharedValue ? "；本行人物/兵种共用N，全部人物槽值同步。" : "；每槽独立N。"));
             }
         }
         var native = NativeEffectAdapter.Read(after);
@@ -126,9 +152,10 @@ public sealed partial class EngineEffectAssignmentService
         return new EngineEffectAssignmentPreview
         {
             Candidates = candidates, Errors = errors, Impact = impact,
-            Summary = $"特效分配：宝物绑定{draft.ItemTargets.Count}项，兵种分配{draft.JobTargets.Count}项，宝物真实值{draft.ItemValues.Count}项",
+            Summary = $"特效分配：宝物绑定{draft.ItemTargets.Count}项，兵种分配{draft.JobTargets.Count}项，个人分配{draft.PersonTargets.Count}项，宝物真实值{draft.ItemValues.Count}项",
             ExpectedItemTargets = new Dictionary<string, int>(draft.ItemTargets),
             ExpectedJobTargets = draft.JobTargets.ToDictionary(pair => pair.Key, pair => pair.Value.ToArray()),
+            ExpectedPersonTargets = draft.PersonTargets.ToDictionary(pair => pair.Key, pair => pair.Value.ToArray()),
             ExpectedItemValues = new Dictionary<int, int>(draft.ItemValues),
             ExpectedItemSelectors = new Dictionary<int, int>(draft.ItemSelectorTargets),
             ExpectedItemTypes = draft.SpecialItemIds.ToDictionary(id => id,
@@ -152,6 +179,7 @@ public sealed partial class EngineEffectAssignmentService
                     throw new InvalidDataException($"{Path.GetFileName(candidate.FilePath)} 偏移 0x{offset:X} 写后字节不等于分配候选。");
         }
         if (preview.ExpectedItemTargets.Count == 0 && preview.ExpectedJobTargets.Count == 0 &&
+            preview.ExpectedPersonTargets.Count == 0 &&
             preview.ExpectedItemValues.Count == 0 && preview.ExpectedItemSelectors.Count == 0 &&
             preview.ExpectedItemTypes.Count == 0) return null;
         // Verification runs before the transaction refreshes the caller's documents.
@@ -185,6 +213,13 @@ public sealed partial class EngineEffectAssignmentService
             if (!catalog.JobLayoutVerified || effect == null || !effect.JobSlots.Select(slot => (slot.JobId, slot.Value))
                     .SequenceEqual(slots.Select(slot => (slot.JobId, slot.Value))))
                 throw new InvalidDataException($"特效{key}真实兵种槽写后复读不符。");
+        }
+        foreach (var (key, slots) in preview.ExpectedPersonTargets)
+        {
+            var effect = catalog.Effects.FirstOrDefault(effect => effect.Key == key);
+            if (!catalog.PersonLayoutVerified || effect == null || !effect.PersonSlots.Select(slot => (slot.PersonId, slot.Value))
+                    .SequenceEqual(slots.Select(slot => (slot.PersonId, slot.Value))))
+                throw new InvalidDataException($"特效{key}真实人物槽写后复读不符。");
         }
         return report;
     }

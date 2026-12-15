@@ -20,6 +20,17 @@ internal static class Program
         using var historyScope = DataManager.Core.History.ProjectHistoryPaths.UseBaseDirectory(testHistoryRoot);
         try
         {
+            if (args.FirstOrDefault() == "--terrain-slots")
+                return TerrainSlotTests.Run();
+            if (args.FirstOrDefault() == "--terrain-repair-state" && args.Length > 1)
+                return TerrainRepairStateDiagnostic.Run(args[1]);
+            if (args.FirstOrDefault() == "--effect-probe" && args.Length >= 2)
+                return EffectProbeDiagnostic.Run(Path.GetFullPath(args[1]));
+            if (args.FirstOrDefault() == "--person-half-body-66" && args.Length >= 3)
+            {
+                PersonHalfBody66Tests.Run(Path.GetFullPath(args[1]), Path.GetFullPath(args[2]));
+                return 0;
+            }
             if (args.FirstOrDefault() == "--query-choice-binding" && args.Length >= 3)
             {
                 QueryChoiceBindingPerformanceTests.Run(Path.GetFullPath(args[1]), Path.GetFullPath(args[2]), args.Length > 3 ? int.Parse(args[3]) : 30);

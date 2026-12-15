@@ -64,6 +64,13 @@ public sealed partial class ResourceCatalogAdapter : IDisposable
     /// <summary>Face 0 has eight expressions; all later faces share the resulting +8 physical image offset.</summary>
     public static int HalfBodyImageNumber(int faceId) => faceId < 0 ? -1 : faceId == 0 ? 1 : checked(faceId + 8);
 
+    /// <summary>Reports whether the project really carries a previewable resource on disk.</summary>
+    public bool HasPreviewableResource(string rootPath, string resourceKey)
+    {
+        var descriptor = FindDescriptor(GetCatalog(rootPath), resourceKey);
+        return descriptor is { CanPreview: true } && descriptor.Paths.Any(File.Exists);
+    }
+
     public ResourceCatalogSnapshot Scan(string rootPath)
     {
         // An explicit rescan always verifies disk metadata. Preview requests

@@ -1,0 +1,20 @@
+﻿<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net8.0-windows</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <LangVersion>latest</LangVersion>
+    <UseWindowsForms>true</UseWindowsForms>
+    <ApplicationHighDpiMode>PerMonitorV2</ApplicationHighDpiMode>
+    <AssemblyName>界面管理器</AssemblyName>
+    <RootNamespace>UiManager.App</RootNamespace>
+    <Version>1.2026.1213.21</Version>
+    <InformationalVersion>1.2026.1213.21</InformationalVersion>
+    <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="..\SharedUi\ManagerUiStyle.cs" Link="SharedUi\ManagerUiStyle.cs" />
+    <ProjectReference Include="..\UiManager.Core\UiManager.Core.csproj" />
+  </ItemGroup>
+</Project>

@@ -28,7 +28,7 @@ internal static class StrategyEffectClassTests
         };
         foreach (var fixture in fixtures)
         {
-            var source = Path.Combine(repository, "基底", fixture.Name);
+            var source = TestSupport.ResolveBaseFixture(repository, fixture.Name);
             var originalHashes = Known65FixtureSnapshot.CoreNames.ToDictionary(name => name,
                 name => HashService.Sha256(ProjectFileLocator.Resolve(source, name)));
             var root = TestSupport.CreateCoreCopy(source, restoreKnown65Snapshot: false);

@@ -25,6 +25,9 @@ public sealed partial class EngineEffectAssignmentService
         var items = ReadItems(workspace);
         var jobs = new BusinessDataService(workspace).LoadDetailedJobs().Records.Where(row => row.Id < 80)
             .Select(row => new EngineEffectJobEntity(row.Id, row.Name, Family(row.Id))).ToArray();
+        var persons = new BusinessDataService(workspace).LoadPersons().Records
+            .Where(row => row.Id is >= 0 and < EngineEffectPersonSlot.FreePersonId)
+            .Select(row => new EngineEffectPersonEntity(row.Id, row.Name)).ToArray();
         var layout = ProbeJobLayout(image);
         if (!layout.Verified) diagnostics.Add(layout.Evidence);
         var effects = BuildBindingEffects(report, bytes, layout, items, jobs);
@@ -36,8 +39,12 @@ public sealed partial class EngineEffectAssignmentService
         else diagnostics.Add("原生 HP/MP 绑定适配器未通过当前引擎结构校验；未开放改绑。");
         return new EngineEffectAssignmentCatalog
         {
-            ExePath = report.ExePath, ExeSha256 = report.ExeSha256, Items = items, Jobs = jobs, Effects = effects,
+            ExePath = report.ExePath, ExeSha256 = report.ExeSha256, Items = items, Jobs = jobs, Persons = persons, Effects = effects,
             JobLayoutVerified = layout.Verified, JobLayout = layout, JobLayoutEvidence = layout.Evidence,
+            PersonLayoutVerified = layout.Verified, PersonLayout = layout,
+            PersonLayoutEvidence = layout.Verified
+                ? $"个人槽：{layout.PersonIdOffsets.Count} 个/行；人物号 {string.Join(",", layout.PersonIdOffsets)}；空槽={EngineEffectPersonSlot.FreePersonId}；{layout.Evidence}"
+                : layout.Evidence,
             JobMatchMode = layout.ExactMode ? "当前文件初始化为精确兵种；运行时开关可改为同族继承。" :
                 "当前文件初始化为同族且分配ID≤实际ID；运行时开关可改为精确兵种。",
             NativeSupported = native.IsSupported, Diagnostics = diagnostics,
@@ -56,7 +63,8 @@ public sealed partial class EngineEffectAssignmentService
         => draft.Catalog.Effects.Select(effect => effect with
         {
             ItemSelectors = draft.ItemTargets.TryGetValue(effect.Key, out var target) ? [target] : effect.ItemSelectors,
-            JobSlots = draft.JobTargets.TryGetValue(effect.Key, out var slots) ? slots : effect.JobSlots
+            JobSlots = draft.JobTargets.TryGetValue(effect.Key, out var slots) ? slots : effect.JobSlots,
+            PersonSlots = draft.PersonTargets.TryGetValue(effect.Key, out var personSlots) ? personSlots : effect.PersonSlots
         }).ToArray();
 
     public IReadOnlyList<EngineEffectAssignmentEffect> GetItemAssignments(EngineEffectAssignmentDraft draft, int itemId)
@@ -71,6 +79,10 @@ public sealed partial class EngineEffectAssignmentService
     public IReadOnlyList<EngineEffectAssignmentEffect> GetJobAssignments(EngineEffectAssignmentDraft draft, int jobId)
         => GetEffects(draft).Where(effect => effect.JobSlots.Any(slot => !slot.IsFree &&
             (slot.JobId == jobId || slot.AffectedJobIds.Contains(jobId)))).ToArray();
+
+    public IReadOnlyList<EngineEffectAssignmentEffect> GetPersonAssignments(EngineEffectAssignmentDraft draft, int personId)
+        => GetEffects(draft).Where(effect => effect.PersonSlots.Any(slot => !slot.IsFree &&
+            (slot.PersonId == personId || slot.AffectedPersonIds.Contains(personId)))).ToArray();
 
     public EngineEffectAssignmentStageResult StageItemBind(EngineEffectAssignmentDraft draft, string effectKey, int itemId)
     {
@@ -192,6 +204,70 @@ public sealed partial class EngineEffectAssignmentService
         if (slots.Select(slot => (slot.JobId, slot.Value)).SequenceEqual(original.Select(slot => (slot.JobId, slot.Value))))
             draft.JobTargets.Remove(key);
         else draft.JobTargets[key] = slots;
+    }
+
+    public EngineEffectAssignmentStageResult StagePersonBind(EngineEffectAssignmentDraft draft, string key, int personId,
+        int value, int? replaceSlot = null)
+    {
+        var effect = GetEffects(draft).FirstOrDefault(effect => effect.Key == key);
+        if (effect == null || !effect.CanBindPerson)
+            return EngineEffectAssignmentStageResult.Failed(effect?.PersonReadOnlyReason ?? "当前特效未验证真实人物槽布局。");
+        if (personId is < 0 or >= EngineEffectPersonSlot.FreePersonId || value is < 0 or > 255)
+            return EngineEffectAssignmentStageResult.Failed("人物ID或真实槽值无效。");
+        var slots = effect.PersonSlots.ToArray();
+        var existing = Array.FindIndex(slots, slot => !slot.IsFree && slot.PersonId == personId);
+        var free = Array.FindIndex(slots, slot => slot.IsFree);
+        var index = existing >= 0 ? existing : free;
+        if (index < 0)
+        {
+            if (replaceSlot is not { } replacement || replacement < 0 || replacement >= slots.Length)
+                return new(false, true, "人物槽均已占用，请选择替换现有槽，或取消。", []) { ExistingPersonSlots = slots };
+            index = replaceSlot.Value;
+        }
+        slots[index] = new EngineEffectPersonSlot(index, personId, value, slots[index].FileOffset,
+            "精确人物匹配；空槽=1024", []) { ValueFileOffset = slots[index].ValueFileOffset };
+        ApplySharedPersonValue(slots, value);
+        StorePersonSlots(draft, key, slots);
+        return EngineEffectAssignmentStageResult.Done($"人物 {personId} 已加入特效 {effect.Name} 的第 {index + 1} 槽。");
+    }
+
+    public EngineEffectAssignmentStageResult StagePersonUnbind(EngineEffectAssignmentDraft draft, string key, int slot)
+    {
+        var effect = GetEffects(draft).FirstOrDefault(effect => effect.Key == key);
+        if (effect == null || !effect.CanBindPerson || slot < 0 || slot >= effect.PersonSlots.Count)
+            return EngineEffectAssignmentStageResult.Failed("没有可卸下的真实人物槽。");
+        var slots = effect.PersonSlots.ToArray();
+        // Free only the person ID; the shared N retains its original value.
+        slots[slot] = slots[slot] with { PersonId = EngineEffectPersonSlot.FreePersonId };
+        StorePersonSlots(draft, key, slots);
+        return EngineEffectAssignmentStageResult.Done();
+    }
+
+    public EngineEffectAssignmentStageResult StagePersonValue(EngineEffectAssignmentDraft draft, string key, int slot, int value)
+    {
+        var effect = GetEffects(draft).FirstOrDefault(effect => effect.Key == key);
+        if (effect == null || !effect.CanBindPerson || slot < 0 || slot >= effect.PersonSlots.Count || value is < 0 or > 255)
+            return EngineEffectAssignmentStageResult.Failed("真实人物槽或值无效。");
+        var slots = effect.PersonSlots.ToArray();
+        slots[slot] = slots[slot] with { Value = value };
+        ApplySharedPersonValue(slots, value);
+        StorePersonSlots(draft, key, slots);
+        return EngineEffectAssignmentStageResult.Done();
+    }
+
+    /// <summary>6.4/6.5 person slots share one N byte; mirror the edit into every slot row.</summary>
+    private static void ApplySharedPersonValue(EngineEffectPersonSlot[] slots, int value)
+    {
+        if (slots.Length < 2 || slots.Select(slot => slot.ValueFileOffset).Distinct().Count() != 1) return;
+        for (var index = 0; index < slots.Length; index++) slots[index] = slots[index] with { Value = value };
+    }
+
+    private static void StorePersonSlots(EngineEffectAssignmentDraft draft, string key, EngineEffectPersonSlot[] slots)
+    {
+        var original = draft.Catalog.Effects.Single(effect => effect.Key == key).PersonSlots;
+        if (slots.Select(slot => (slot.PersonId, slot.Value)).SequenceEqual(original.Select(slot => (slot.PersonId, slot.Value))))
+            draft.PersonTargets.Remove(key);
+        else draft.PersonTargets[key] = slots;
     }
 
     private static EngineEffectAssignmentEffect NativeRow(string key, string name, EngineEffectAssignmentKind kind, int selector,

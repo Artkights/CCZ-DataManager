@@ -9,12 +9,13 @@
     <AssemblyName>data管理器</AssemblyName>
     <RootNamespace>DataManager.App</RootNamespace>
     <ApplicationIcon>Assets\About\Doro-white.ico</ApplicationIcon>
-    <Version>1.2026.1116.1</Version>
-    <InformationalVersion>1.2026.1116.1</InformationalVersion>
+    <Version>1.2026.1209.13</Version>
+    <InformationalVersion>1.2026.1209.13</InformationalVersion>
     <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="..\SharedUi\ManagerUiStyle.cs" Link="SharedUi\ManagerUiStyle.cs" />
+    <Compile Include="..\SharedUi\ManagerUiPalette.cs" Link="SharedUi\ManagerUiPalette.cs" />
     <Content Include="..\..\..\形象管理器\docs\第三方组件许可-ImageSharp.txt" Link="第三方组件许可-ImageSharp.txt" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <Content Include="..\..\文档\第三方组件许可-Iced.txt" Link="第三方组件许可-Iced.txt" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <Content Include="..\..\文档\第三方组件许可-OpenXML.txt" Link="第三方组件许可-OpenXML.txt" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
@@ -25,5 +26,6 @@
     <ProjectReference Include="..\DataManager.Core\DataManager.Core.csproj" />
     <ProjectReference Include="..\DataManager.Images\DataManager.Images.csproj" />
     <ProjectReference Include="..\RangeManager.Components\RangeManager.Components.csproj" />
+    <ProjectReference Include="..\TerrainManager.Components\TerrainManager.Components.csproj" />
   </ItemGroup>
 </Project>

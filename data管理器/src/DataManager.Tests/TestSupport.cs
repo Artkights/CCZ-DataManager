@@ -21,6 +21,24 @@ internal static class TestSupport
     public static string RepositoryRootFromBase(string basePath)
         => Directory.GetParent(Directory.GetParent(basePath)!.FullName)!.FullName;
 
+    /// <summary>
+    /// Resolves a fixture directory under 基底/name. Some fixtures are unzipped
+    /// one level deeper (for example 基底/加强版6.5未加密版/加强版6.5未加密版),
+    /// so fall back to the first descendant that actually contains Data.e5.
+    /// </summary>
+    public static string ResolveBaseFixture(string repository, string name)
+    {
+        var direct = Path.Combine(repository, "基底", name);
+        if (File.Exists(Path.Combine(direct, "Data.e5"))) return direct;
+        if (Directory.Exists(direct))
+        {
+            var nested = Directory.EnumerateDirectories(direct, "*", SearchOption.AllDirectories)
+                .FirstOrDefault(path => File.Exists(Path.Combine(path, "Data.e5")));
+            if (nested != null) return nested;
+        }
+        return direct;
+    }
+
     /// <summary>Waits for the actual asynchronous host history operation and its UI refresh.</summary>
     public static void RestoreSavedHistory(DataManager.App.MainForm form, bool redo)
     {

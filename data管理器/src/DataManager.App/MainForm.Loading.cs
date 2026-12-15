@@ -42,6 +42,8 @@ public sealed partial class MainForm
         panel.SaveRequested += (_, _) => SaveProject();
         panel.StrategyJobModifierApply = StageStrategyJobModifier;
         panel.SImageLocationRequested += LocatePersonSImage;
+        panel.JobImageLocationRequested += LocateJobSImage;
+        panel.HalfBodyImageLocationRequested += LocateHalfBodyImage;
         panel.PersonImageLocationRequested += LocatePersonImage;
         // Category changes already emit QueryScopeChanged after the detail render.
         panel.QueryScopeChanged += (_, _) =>

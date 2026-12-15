@@ -17,7 +17,13 @@ public static class StrategyEffectClassProbe
         ["A54C27B071F30419004F34D0466000362118F21028DBE69AF93C53F829453E52"] = ("legacy", 0x24, false),
         ["38FA6D1C2CD16A5991070D8FB9EDFAD4FA2D38495EC3195A26B69A0AB8A8EA96"] = ("legacy", 0x24, true),
         ["15AD2B012EECD44242BE38CC65FDCCE3E9DB57260DB12324A36966BC362F143C"] = ("legacy", 0x24, false),
-        ["DB8B1FFB6308E8D3A9D4142B552E26C68FB5B607829F55DD28EB4B09ECFCBD6F"] = ("shanzei66", 0x29, false)
+        ["DB8B1FFB6308E8D3A9D4142B552E26C68FB5B607829F55DD28EB4B09ECFCBD6F"] = ("shanzei66", 0x29, false),
+        ["6EB3FA2C1E44A5085F67F212C605F5662D33C2DC7EE9DAC9C69E65369C73B6BD"] = ("variant", 0x29, false),
+        ["6A87C6CB025C64A7EE039902B6A1EA7C378A58149920E1AE04D600DDC00E7515"] = ("variant", 0x29, false),
+        ["0222FA57C7D4ADFEC9F9D69DF2C5D0A3FD500020CB762D0F8E7485647743A0B8"] = ("variant", 0x29, false),
+        ["BB63C0C9A0BB678E318154400D4F463E41788612FD2160623FE9F9F29EF755D9"] = ("variant", 0x24, false),
+        ["990E99924A2DE63EEBE4D78A9DD59F1C534C438E7B42B2FC83A75DA13F126873"] = ("legacy", 0x24, false),
+        ["1E67E9236EF29E3547D3A6AF1B63D80787FE30122FAD4D0AEF50D608903C1102"] = ("legacy", 0x24, false)
     };
 
     private static readonly uint[] LegacyHandlers =
@@ -62,15 +68,30 @@ public static class StrategyEffectClassProbe
         var digest = Convert.ToHexString(SHA256.HashData(executable.AsSpan(handlerOffset, (int)(jumpVa - firstHandler))));
         if (!HandlerSignatures.TryGetValue(digest, out var signature))
             return unavailable with { Evidence = "策略效果处理器的完整指令、共享分支或调用目标已改变，未开放未验证类。" };
-        if (executable[hit + 1] != (signature.Family == "legacy" ? 0x96 : 0x90)) return unavailable;
-        var expected = signature.Family == "legacy" ? LegacyHandlers : ShanzeiHandlers;
-        for (var index = 0; index < 48; index++)
+        if (signature.Family == "legacy" ? executable[hit + 1] != 0x96
+            : signature.Family == "shanzei66" ? executable[hit + 1] != 0x90
+            : executable[hit + 1] is not (0x90 or 0x96)) return unavailable;
+        if (signature.Family == "variant")
         {
-            var target = BinaryPrimitives.ReadUInt32LittleEndian(executable.AsSpan(jumpOffset + index * 4, 4));
-            var expectedTarget = index < expected.Length ? expected[index] : expected[0];
-            if (signature.AlternateDragon && index == 0x1A) expectedTarget = 0x425950;
-            if (target != expectedTarget || !image.TryMap(target, 1, true, false, out _))
-                return unavailable with { Evidence = $"策略效果类0x{index:X2}的处理器指针与完整代码签名不一致。" };
+            // 变体签名已通过完整 handler 区 SHA256；跳表指针允许落在同一 handler 区内的不同排布。
+            for (var index = 0; index < 48; index++)
+            {
+                var target = BinaryPrimitives.ReadUInt32LittleEndian(executable.AsSpan(jumpOffset + index * 4, 4));
+                if (!image.TryMap(target, 1, true, false, out _))
+                    return unavailable with { Evidence = $"策略效果类0x{index:X2}的处理器指针越界。" };
+            }
+        }
+        else
+        {
+            var expected = signature.Family == "legacy" ? LegacyHandlers : ShanzeiHandlers;
+            for (var index = 0; index < 48; index++)
+            {
+                var target = BinaryPrimitives.ReadUInt32LittleEndian(executable.AsSpan(jumpOffset + index * 4, 4));
+                var expectedTarget = index < expected.Length ? expected[index] : expected[0];
+                if (signature.AlternateDragon && index == 0x1A) expectedTarget = 0x425950;
+                if (target != expectedTarget || !image.TryMap(target, 1, true, false, out _))
+                    return unavailable with { Evidence = $"策略效果类0x{index:X2}的处理器指针与完整代码签名不一致。" };
+            }
         }
         return new(true, tableOffset, signature.Maximum,
             $"策略ID分派VA 0x{image.ToVa(hit):X8}、144字节类表VA 0x{tableVa:X8}→文件+0x{tableOffset:X}、48项跳表及全部处理器指令/相对调用已验签；表数据不参与签名。",

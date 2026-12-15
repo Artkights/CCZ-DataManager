@@ -65,6 +65,15 @@ public sealed class EngineEffectScanService
         var assignmentRows = ReadAssignmentRows(assignmentLayout, bytes);
         var assignmentTable = DescribeAssignmentTable(assignmentLayout, assignmentRows);
         var namePoolProbe = new EffectNamePoolProbe().Inspect(bytes, Math.Max(1, layout.NameCount));
+        // The item/equipment pool is a second native pool. Its slot ids are not
+        // interchangeable with the personal/job pool names, so keep it separate.
+        var itemNameById = new EffectNamePoolService().Read(workspace, EffectNameChannel.Item)
+            .Where(slot => !string.IsNullOrWhiteSpace(slot.Name))
+            .GroupBy(slot => slot.EffectId)
+            .ToDictionary(group => group.Key, group => group.First());
+        var itemSuffixById = string.Equals(layout.Version, "6.6", StringComparison.Ordinal)
+            ? ItemEffectSuffixService.Read(workspace).ToDictionary(slot => slot.EffectId)
+            : new Dictionary<int, ItemEffectSuffixSlot>();
         var namePool = namePoolProbe.Success && namePoolProbe.FileOffset is { } poolOffset &&
                        namePoolProbe.VirtualAddress is { } poolAddress
             ? new EngineEffectNamePoolInfo
@@ -191,6 +200,12 @@ public sealed class EngineEffectScanService
                 NameSlotOffset = nameSlot == null ? -1 : layout.NameOffset + id * (long)EngineEffectLayout.NameSlotSize,
                 DescriptionSlotOffset = descriptionSlot == null ? -1 : layout.DescriptionOffset + id * (long)layout.DescriptionStride,
                 NameCapacity = nameSlot == null ? 0 : EngineEffectSlotRules.NameCapacity(nameSlot),
+                HasItemNameSlot = itemNameById.TryGetValue(id, out var itemNameSlot),
+                ItemName = itemNameById.TryGetValue(id, out var resolvedItemName) ? resolvedItemName.Name : string.Empty,
+                ItemNameSlotOffset = itemNameById.TryGetValue(id, out var locatedItemSlot) ? locatedItemSlot.FileOffset : -1,
+                ItemSuffixByte = itemSuffixById.TryGetValue(id, out var itemSuffix) ? (byte)itemSuffix.TypeCode : null,
+                ItemSuffixLabel = itemSuffixById.TryGetValue(id, out var resolvedItemSuffix)
+                    ? ItemEffectSuffixService.Name(resolvedItemSuffix.TypeCode) : string.Empty,
                 CallSiteDetails = effectCalls == null ? [] : effectCalls.OrderBy(call => call.CallAddress).ToArray(),
                 DerivedCallDetails = rowDerivedCalls == null
                     ? []

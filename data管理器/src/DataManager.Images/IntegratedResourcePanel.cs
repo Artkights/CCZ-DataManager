@@ -121,7 +121,7 @@ public sealed class IntegratedResourcePanel : UserControl
     /// <summary>Locates the data-field logical ID in the portrait or R gallery.</summary>
     public async Task<bool> LocateLogicalImageAsync(string category, int logicalId)
     {
-        if (category is not ("Face" or "R") || logicalId < 0) return false;
+        if (category is not ("Face" or "R" or "Fb") || logicalId < 0) return false;
         var revision = _projectRevision;
         await _loadingTask;
         if (IsDisposed || revision != _projectRevision || _project == null) return false;
@@ -130,7 +130,7 @@ public sealed class IntegratedResourcePanel : UserControl
         if (_pages.TryGetValue(category, out var cached)) cached.Search = string.Empty;
         var page = _page;
         if (page == null) return false;
-        var located = await page.LocateLogicalImageAsync(category == "Face" ? "Face" : "Pmapobj.e5", logicalId);
+        var located = await page.LocateLogicalImageAsync(category switch { "Face" => "Face", "Fb" => "Fb.e5", _ => "Pmapobj.e5" }, logicalId);
         return !IsDisposed && revision == _projectRevision && ReferenceEquals(page, _page) && located;
     }
 

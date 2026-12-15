@@ -16,13 +16,14 @@ public sealed partial class EngineEffectDetailPanel
     private readonly Panel _body = new() { Dock = DockStyle.Fill, Visible = false };
     private readonly Panel _bodyViewport = new() { Dock = DockStyle.Fill, AutoScroll = true, BackColor = Color.White };
     private readonly TableLayoutPanel _bodyLayout = new();
-    private readonly RowStyle _textRow = new(SizeType.Absolute, 182);
+    private readonly RowStyle _textRow = new(SizeType.Absolute, 234);
     private readonly RowStyle _callRow = new(SizeType.Absolute, 140);
     private readonly Label _emptyLabel = new();
     private Label _callSectionLabel = new();
     private readonly TableLayoutPanel _textGrid = new();
     private readonly ComboBox _suffixCombo = new() { DropDownStyle = ComboBoxStyle.DropDownList };
     private readonly ByteTextEditor _nameEditor = new() { CompactBudget = true };
+    private readonly TextBox _itemInfoLabel = new() { ReadOnly = true, Multiline = true, WordWrap = true, BorderStyle = BorderStyle.FixedSingle, ScrollBars = ScrollBars.Vertical, BackColor = Color.White };
     private readonly ByteTextEditor _descriptionEditor = new();
     private readonly TableLayoutPanel _callGrid = new();
     private readonly ComboBox _entryCombo = new() { DropDownStyle = ComboBoxStyle.DropDownList };
@@ -160,12 +161,13 @@ public sealed partial class EngineEffectDetailPanel
         var section = CreateSection("文本", out var content, out _);
         _textGrid.Dock = DockStyle.Fill;
         _textGrid.ColumnCount = 2;
-        _textGrid.RowCount = 3;
+        _textGrid.RowCount = 4;
         _textGrid.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 64));
         _textGrid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         _textGrid.RowStyles.Add(new RowStyle(SizeType.Absolute, 44));
         _textGrid.RowStyles.Add(new RowStyle(SizeType.Absolute, 32));
         _textGrid.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+        _textGrid.RowStyles.Add(new RowStyle(SizeType.Absolute, 52));
         _textGrid.Margin = Padding.Empty;
         _textGrid.Padding = Padding.Empty;
 
@@ -187,6 +189,12 @@ public sealed partial class EngineEffectDetailPanel
         _textGrid.Controls.Add(_suffixCombo, 1, 1);
         _textGrid.Controls.Add(CreateFieldLabel("说明"), 0, 2);
         _textGrid.Controls.Add(_descriptionEditor, 1, 2);
+        _itemInfoLabel.Dock = DockStyle.Fill;
+        _itemInfoLabel.TextAlign = HorizontalAlignment.Left;
+        _itemInfoLabel.ForeColor = Color.DimGray;
+        _itemInfoLabel.Margin = new Padding(0, 2, 0, 2);
+        _textGrid.Controls.Add(CreateFieldLabel("宝物特效"), 0, 3);
+        _textGrid.Controls.Add(_itemInfoLabel, 1, 3);
         content.Controls.Add(_textGrid);
         return section;
     }

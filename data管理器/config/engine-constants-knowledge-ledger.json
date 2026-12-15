@@ -211,7 +211,7 @@
     },
     {
       "path": "Knowledge-base-for-CCZ-mod/6.5/data/mechanisms/engine-item-record-fields.json",
-      "sha256": "C1CC233187D596DF478D495D1F56B0EE7C3924EE45FEAA6A33287AFE0C6DE437"
+      "sha256": "02F97BD882B40BE5D51E7D3DA3C196AF195635CF4E342FF81D70E7437DD95F3E"
     },
     {
       "path": "Knowledge-base-for-CCZ-mod/6.5/data/mechanisms/engine-item-record-normalization.json",
@@ -271,7 +271,7 @@
     },
     {
       "path": "Knowledge-base-for-CCZ-mod/6.5/data/mechanisms/engine-new-anchors-batch-66.json",
-      "sha256": "177418834010DCCF26C94518BDB865381AFECDA4C014205E2D60377699AB0A67"
+      "sha256": "928EE6B037BB8B691D354F4CB4ACF096CC134C7D91CE4E82B169E2B5CA3E50BB"
     },
     {
       "path": "Knowledge-base-for-CCZ-mod/6.5/data/mechanisms/engine-payment-chain.json",

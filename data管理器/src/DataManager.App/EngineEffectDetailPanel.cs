@@ -241,6 +241,7 @@ public sealed partial class EngineEffectDetailPanel : UserControl
             _title.Text = "引擎扫描";
             _suffixLabel.Text = string.Empty;
             _stateLabel.Text = string.Empty;
+            _itemInfoLabel.Text = string.Empty;
             _body.Visible = true;
             _bodyLayout.Visible = true;
             _emptyLabel.Visible = true;
@@ -302,6 +303,7 @@ public sealed partial class EngineEffectDetailPanel : UserControl
                   (EngineEffectSuffixLabels.Display(_report.EngineVersion, suffix) is { Length: > 0 } sample
                       ? $"（示例 {sample}）" : string.Empty)
                 : "无名称槽";
+            _itemInfoLabel.Text = ItemEffectText(row);
             _stateLabel.Text = row.OnlyUnreachableCalls
                 ? "仅死代码调用（运行时不会触发）"
                 : row.CallSiteDetails.Count > 0
@@ -1104,6 +1106,30 @@ public sealed partial class EngineEffectDetailPanel : UserControl
         => call.PersonalEffectId is { } value ? value.ToString(CultureInfo.InvariantCulture)
             : call.EffectRange.Count > 0 ? $"{call.EffectRange[0]}–{call.EffectRange[^1]}"
             : "动态";
+
+    /// <summary>
+    /// Item/equipment effects live in a second native name pool and must not be
+    /// confused with the personal/job name and its +0x0F suffix byte. The item
+    /// suffix type byte only exists in 6.6 (Ekd5.exe +0x4CB6BA).
+    /// </summary>
+    private string ItemEffectText(EngineEffectScanRow row)
+    {
+        if (!row.HasItemNameSlot && row.ItemSuffixByte == null)
+            return "当前基底未确认宝物/装备特效名称池。";
+        var parts = new List<string>();
+        parts.Add(row.HasItemNameSlot
+            ? $"宝物特效名称：{(string.IsNullOrWhiteSpace(row.ItemName) ? "（空）" : row.ItemName)}"
+            : "宝物特效名称：该特效号未占用宝物槽");
+        if (string.Equals(_report?.EngineVersion, "6.4", StringComparison.Ordinal) && row.HasItemNameSlot)
+            parts.Add("6.4 宝物名称池为候选位置，消费者未验证");
+        if (row.ItemSuffixByte is { } suffix)
+            parts.Add($"宝物后缀：0x{suffix:X2} {row.ItemSuffixLabel}");
+        else if (string.Equals(_report?.EngineVersion, "6.6", StringComparison.Ordinal))
+            parts.Add("宝物后缀：该特效号没有独立后缀槽");
+        else
+            parts.Add("宝物后缀：该基底不使用独立宝物后缀表");
+        return string.Join("　｜　", parts);
+    }
 
     private static string ValueText(int? value)
         => value is { } item ? item.ToString(CultureInfo.InvariantCulture) : "动态";

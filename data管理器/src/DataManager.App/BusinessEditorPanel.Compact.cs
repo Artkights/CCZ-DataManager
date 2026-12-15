@@ -354,7 +354,12 @@ public sealed partial class BusinessEditorPanel
                     void FitEditor()
                     {
                         var available = Math.Max(1, form.ClientSize.Width - (int)form.ColumnStyles[0].Width - editor.Margin.Horizontal);
-                        editor.Width = Math.Min(preferredWidth, available);
+                        var siblings = form.Controls.Cast<Control>()
+                            .Where(control => form.GetColumn(control) == 1 && control is not Label).ToArray();
+                        var target = siblings.Select(control => control is NumericUpDown ? 104
+                            : control is CheckBox box ? box.PreferredSize.Width
+                            : control is FlowLayoutPanel ? 0 : 300).DefaultIfEmpty(preferredWidth).Max();
+                        foreach (var control in siblings) control.Width = Math.Min(Math.Max(target, 1), available);
                         if (editor is FlowLayoutPanel flags)
                             flags.Height = Math.Max(flags.Font.Height + 8, flags.GetPreferredSize(new Size(editor.Width, 0)).Height);
                     }
@@ -612,7 +617,10 @@ public sealed partial class BusinessEditorPanel
         var requestExtent = AttachScrollableContent(page, root, () => new Size(0, stacked
             ? stackedTopHeight + Math.Max(200 * root.DeviceDpi / 96, (root.Font.Height + 12) * 6)
             : Math.Max(450 * root.DeviceDpi / 96, (root.Font.Height + 14) * 15)));
-        var top = Columns(58, 42);
+        var is66 = _workspace.ActiveProfile.ProfileId.Equals("ccz-6.6", StringComparison.OrdinalIgnoreCase);
+        var gridColumns = is66 ? 6 : 5;
+        var previewSpan = is66 ? 4 : 3;
+        var top = Columns(Enumerable.Repeat(100f / gridColumns, gridColumns).ToArray());
         root.Controls.Add(top, 0, 0);
         var hidden = new HashSet<string>(["Army", "暴击台词", "撤退台词", "级别", "经验", "头像"], StringComparer.Ordinal);
         var fieldOrder = new[] { "名称", "武力", "统帅", "智力", "敏捷", "士气", "兵种", "初始HP", "初始MP", "默认武器", "默认防具", "默认辅助" };
@@ -623,7 +631,9 @@ public sealed partial class BusinessEditorPanel
         basic.Name = "PersonBasicFields";
         top.Controls.Add(basic, 0, 0);
         var previews = CreateCompactPreviewSurface();
-        top.Controls.Add(previews, 1, 0);
+        top.Controls.Add(previews, 2, 0);
+        top.SetColumnSpan(basic, 2);
+        top.SetColumnSpan(previews, previewSpan);
         // At smaller windows, keep all three image selectors visible in one
         // row above the basic fields. Measure the viewport, not the scrollable
         // content whose previous minimum width may already be wider than it.
@@ -631,34 +641,39 @@ public sealed partial class BusinessEditorPanel
         {
             if (top.IsDisposed || top.Disposing || _disposingDetailPages || _releaseCompleted) return;
             var available = root.Parent?.ClientSize.Width ?? root.ClientSize.Width;
-            var wideMinimum = Math.Max((int)Math.Ceiling(MinimumContentWidth(basic) / .58),
-                (int)Math.Ceiling(MinimumContentWidth(previews) / .42));
+            var wideMinimum = Math.Max((int)Math.Ceiling(MinimumContentWidth(basic) / (2f / gridColumns)),
+                (int)Math.Ceiling(MinimumContentWidth(previews) / (previewSpan / (float)gridColumns)));
             var nextStacked = available < wideMinimum;
             var previewHeight = Math.Max(170 * root.DeviceDpi / 96, root.Font.Height * 2 + 100 * root.DeviceDpi / 96);
             var basicHeight = Math.Max(220 * root.DeviceDpi / 96, (root.Font.Height + 12) * 6 + root.Font.Height * 2);
             stackedTopHeight = previewHeight + basicHeight;
-            if (stacked != nextStacked || top.ColumnCount != (nextStacked ? 1 : 2))
+            if (stacked != nextStacked || top.ColumnCount != (nextStacked ? 1 : gridColumns))
             {
                 top.SuspendLayout(); root.SuspendLayout();
                 try
                 {
                     stacked = nextStacked;
                     top.ColumnStyles.Clear(); top.RowStyles.Clear();
-                    top.ColumnCount = stacked ? 1 : 2; top.RowCount = stacked ? 2 : 1;
-                    top.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, stacked ? 100 : 58));
+                    top.ColumnCount = stacked ? 1 : gridColumns; top.RowCount = stacked ? 2 : 1;
+                    top.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, stacked ? 100 : 100f / gridColumns));
                     if (stacked)
                     {
                         top.RowStyles.Add(new RowStyle(SizeType.Absolute, previewHeight));
                         top.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
                         top.SetCellPosition(previews, new TableLayoutPanelCellPosition(0, 0));
                         top.SetCellPosition(basic, new TableLayoutPanelCellPosition(0, 1));
+                        top.SetColumnSpan(basic, 1);
+                        top.SetColumnSpan(previews, 1);
                     }
                     else
                     {
-                        top.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 42));
+                        for (var extraColumn = 1; extraColumn < gridColumns; extraColumn++)
+                            top.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100f / gridColumns));
                         top.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
                         top.SetCellPosition(basic, new TableLayoutPanelCellPosition(0, 0));
-                        top.SetCellPosition(previews, new TableLayoutPanelCellPosition(1, 0));
+                        top.SetCellPosition(previews, new TableLayoutPanelCellPosition(2, 0));
+                        top.SetColumnSpan(basic, 2);
+                        top.SetColumnSpan(previews, previewSpan);
                     }
                     root.RowStyles[0].SizeType = stacked ? SizeType.Absolute : SizeType.Percent;
                     root.RowStyles[1].SizeType = SizeType.Percent;

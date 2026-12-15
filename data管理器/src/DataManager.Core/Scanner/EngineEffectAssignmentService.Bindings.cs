@@ -1,3 +1,4 @@
+using System.Buffers.Binary;
 using DataManager.Core.Models;
 
 namespace DataManager.Core.Scanner;
@@ -43,6 +44,15 @@ public sealed partial class EngineEffectAssignmentService
                 return MakeSlot(slot, bytes[checked((int)offset)], bytes[checked((int)valueOffset)], offset,
                     jobs, layout.ExactMode) with { ValueFileOffset = valueOffset };
             }).ToArray() : [];
+            var personSlots = hasJob ? Enumerable.Range(0, layout.PersonIdOffsets.Count).Select(slot =>
+            {
+                var offset = layout.GetPersonIdOffset(id, slot);
+                var valueOffset = layout.GetPersonValueOffset(id, slot);
+                var personId = (int)BinaryPrimitives.ReadUInt16LittleEndian(bytes.AsSpan(checked((int)offset), 2));
+                return new EngineEffectPersonSlot(slot, personId, bytes[checked((int)valueOffset)], offset,
+                    layout.SharedValue ? "本行人物/兵种共用N" : "每槽独立N；空槽=1024", [])
+                { ValueFileOffset = valueOffset };
+            }).ToArray() : [];
             var name = string.IsNullOrWhiteSpace(row?.Name) ? $"未命名特效 {id}" : row.Name;
             // Policy: every effect with no call site at all is assignable through
             // the item effect-number byte (the engine reads that field for
@@ -60,6 +70,9 @@ public sealed partial class EngineEffectAssignmentService
                 Key = $"effect:{id}", Name = name, ItemPoolVisible = locations.Length <= 1, Description = row?.Description ?? string.Empty,
                 PersonalEffectId = id, Kind = staticStat ? EngineEffectAssignmentKind.StaticStat : EngineEffectAssignmentKind.SharedLookup,
                 BindingPoints = calls, JobSlots = slots, CanBindJob = hasJob, CanBindItem = staticStat,
+                PersonSlots = personSlots, CanBindPerson = hasJob,
+                PersonPoolVisible = hasJob && personSlots.Any(slot => slot.IsFree),
+                PersonReadOnlyReason = hasJob ? string.Empty : layout.Evidence,
                 ItemSelectors = staticStat ? [id] : locations.Length == 0 ? calls.Where(call => call.ItemEffectId != null)
                     .Select(call => call.ItemEffectId!.Value).Distinct().Order().ToArray() : [],
                 OwnerItemIds = staticStat ? items.Where(item => item.SelectorFileOffset >= 0 && item.Selector == id)

@@ -190,6 +190,7 @@ public sealed partial class MainForm
         }
         _engineItemAssignments.Visible = false;
         _engineJobAssignments.Visible = false;
+        _enginePersonAssignments.Visible = false;
         PopulateEngineEntityList();
         BindEngineEffectChoices();
         var current = _engineDetail.CurrentEffectId;

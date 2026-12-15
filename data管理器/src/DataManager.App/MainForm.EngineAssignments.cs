@@ -11,6 +11,7 @@ public sealed partial class MainForm
     private readonly TabControl _engineSubTabs = new() { Dock = DockStyle.Top, Height = 34, Visible = false };
     private readonly EngineAssignmentPanel _engineItemAssignments = new(false) { Visible = false };
     private readonly EngineAssignmentPanel _engineJobAssignments = new(true) { Visible = false };
+    private readonly EngineAssignmentPanel _enginePersonAssignments = new(false, true) { Visible = false };
     private readonly TextBox _engineEntityFilter = new() { Width = 218, PlaceholderText = "筛选左侧编号或名称" };
     private readonly Dictionary<EnginePage, string> _engineEntityFilters = [];
     private readonly EngineEffectAssignmentService _engineAssignmentService = new();
@@ -20,9 +21,10 @@ public sealed partial class MainForm
     private string? _engineAssignmentFingerprint;
     private int? _engineSelectedItem;
     private int? _engineSelectedJob;
+    private int? _engineSelectedPerson;
     private EnginePage _enginePreviousSubpage;
     private bool _bindingEngineSubpage;
-    private enum EnginePage { Effects, Items, Jobs, Transform, Constants }
+    private enum EnginePage { Effects, Items, Jobs, Persons, Transform, Constants }
     private EnginePage EngineSubpage => _engineSubTabs.SelectedTab?.Tag is EnginePage page ? page : EnginePage.Effects;
     private bool HasEngineAssignmentChanges => _engineAssignmentDraft?.HasPendingChanges == true;
     private bool HasAnyEngineChanges => _engineDetail.HasPendingChanges || HasEngineAssignmentChanges;
@@ -31,7 +33,7 @@ public sealed partial class MainForm
     {
         _engineFilterHost.Controls.Add(_engineCancelScan);
         _engineCancelScan.Click += (_, _) => { CancelEngineScan(); _engineCancelScan.Visible = false; SetStatus("引擎扫描已取消；再次进入子页可重新扫描。"); };
-        foreach (var (page, name) in new[] { (EnginePage.Effects, "特效管理"), (EnginePage.Items, "宝物特效"), (EnginePage.Jobs, "兵种特效"), (EnginePage.Transform, "质变设定"), (EnginePage.Constants, "常量") })
+        foreach (var (page, name) in new[] { (EnginePage.Effects, "特效管理"), (EnginePage.Items, "宝物特效"), (EnginePage.Jobs, "兵种特效"), (EnginePage.Persons, "个人特效"), (EnginePage.Transform, "质变设定"), (EnginePage.Constants, "常量") })
             _engineSubTabs.TabPages.Add(new TabPage(name) { Tag = page });
         _engineSubTabs.SelectedIndex = 0;
         _engineSubTabs.Selecting += (_, args) => { if (!PreparePendingEdits()) args.Cancel = true; };
@@ -52,17 +54,17 @@ public sealed partial class MainForm
             else if (EngineSubpage == EnginePage.Transform) PopulateTransformList();
             else PopulateAssignmentEntityList();
         };
-        foreach (var panel in new[] { _engineItemAssignments, _engineJobAssignments })
+        foreach (var panel in new[] { _engineItemAssignments, _engineJobAssignments, _enginePersonAssignments })
         {
-            panel.PreparePoolSelection = row => PrepareEnginePoolSelection(panel.IsJob, row);
-            panel.BindRequested += (_, e) => StageEngineAssignment(panel.IsJob, e.Row, remove: false);
-            panel.UnbindRequested += (_, e) => StageEngineAssignment(panel.IsJob, e.Row, remove: true);
-            panel.ValueRequested += (_, e) => StageEngineAssignmentValue(panel.IsJob, e.Row);
+            panel.PreparePoolSelection = row => PrepareEnginePoolSelection(panel.IsJob, panel.IsPerson, row);
+            panel.BindRequested += (_, e) => StageEngineAssignment(panel.IsJob, panel.IsPerson, e.Row, remove: false);
+            panel.UnbindRequested += (_, e) => StageEngineAssignment(panel.IsJob, panel.IsPerson, e.Row, remove: true);
+            panel.ValueRequested += (_, e) => StageEngineAssignmentValue(panel.IsJob, panel.IsPerson, e.Row);
             panel.CommitRequested += (_, _) => TryCommitAllEngineChanges();
             panel.DiscardRequested += (_, _) =>
             {
                 if (!HasEngineAssignmentChanges) return;
-                if (MessageBox.Show(this, "撤销宝物和兵种页面中的全部分配草稿？", "撤销分配草稿", MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes) return;
+                if (MessageBox.Show(this, "撤销宝物、兵种和个人页面中的全部分配草稿？", "撤销分配草稿", MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes) return;
                 DiscardEngineAssignmentChanges();
                 ShowEngineAssignmentView();
                 RefreshDirtyState();
@@ -82,10 +84,12 @@ public sealed partial class MainForm
         _engineAssignmentReport = null;
         _engineSelectedItem = null;
         _engineSelectedJob = null;
+        _engineSelectedPerson = null;
         _engineEntityFilters.Clear();
         _enginePreparedAssignments.Clear();
         _engineItemAssignments.ShowEmpty("尚未打开项目。");
         _engineJobAssignments.ShowEmpty("尚未打开项目。");
+        _enginePersonAssignments.ShowEmpty("尚未打开项目。");
     }
 
     private void EnsureEngineAssignmentCatalog()
@@ -163,7 +167,9 @@ public sealed partial class MainForm
         _engineDetail.Visible = false;
         _engineItemAssignments.Visible = EngineSubpage == EnginePage.Items;
         _engineJobAssignments.Visible = EngineSubpage == EnginePage.Jobs;
-        var panel = EngineSubpage == EnginePage.Jobs ? _engineJobAssignments : _engineItemAssignments;
+        _enginePersonAssignments.Visible = EngineSubpage == EnginePage.Persons;
+        var panel = EngineSubpage == EnginePage.Jobs ? _engineJobAssignments
+            : EngineSubpage == EnginePage.Persons ? _enginePersonAssignments : _engineItemAssignments;
         panel.BringToFront();
         _engineSubTabs.SendToBack();
         _engineOnlyWithCalls.Visible = false;
@@ -184,8 +190,10 @@ public sealed partial class MainForm
     {
         if (_engineAssignmentCatalog is not { } catalog) return;
         var isJob = EngineSubpage == EnginePage.Jobs;
-        var current = isJob ? _engineSelectedJob : _engineSelectedItem;
-        var entities = isJob ? catalog.Jobs.Select(job => new EngineAssignmentEntityChoice(job.Id, job.Name))
+        var isPerson = EngineSubpage == EnginePage.Persons;
+        var current = isPerson ? _engineSelectedPerson : isJob ? _engineSelectedJob : _engineSelectedItem;
+        var entities = isPerson ? catalog.Persons.Select(person => new EngineAssignmentEntityChoice(person.Id, person.Name))
+            : isJob ? catalog.Jobs.Select(job => new EngineAssignmentEntityChoice(job.Id, job.Name))
             : catalog.Items.Select(item => new EngineAssignmentEntityChoice(item.Id, item.Name));
         var text = _engineEntityFilter.Text.Trim();
         var choices = entities.Where(item => text.Length == 0 || item.ToString().Contains(text, StringComparison.OrdinalIgnoreCase)).ToArray();
@@ -196,16 +204,19 @@ public sealed partial class MainForm
             _entityList.Items.Clear();
             _entityList.Items.AddRange(choices.Cast<object>().ToArray());
             var index = Array.FindIndex(choices, choice => choice.Id == current);
-            if (index < 0 && !isJob && current == null) index = Array.FindIndex(choices, choice => choice.Id == 16);
+            if (index < 0 && !isJob && !isPerson && current == null) index = Array.FindIndex(choices, choice => choice.Id == 16);
             if (index < 0 && choices.Length > 0) index = 0;
             if (index >= 0) _entityList.SelectedIndex = index;
         }
         finally { _entityList.EndUpdate(); _suppressEngineSelection = false; }
-        _quickLookup.SetOptions((isJob ? catalog.Jobs.Select(job => new IdNameOption(job.Id, job.Name))
-            : catalog.Items.Select(item => new IdNameOption(item.Id, item.Name))));
+        _quickLookup.SetOptions(isPerson ? catalog.Persons.Select(person => new IdNameOption(person.Id, person.Name))
+            : isJob ? catalog.Jobs.Select(job => new IdNameOption(job.Id, job.Name))
+            : catalog.Items.Select(item => new IdNameOption(item.Id, item.Name)));
         if (_entityList.SelectedItem is EngineAssignmentEntityChoice selected)
         {
-            if (isJob) _engineSelectedJob = selected.Id; else _engineSelectedItem = selected.Id;
+            if (isPerson) _engineSelectedPerson = selected.Id;
+            else if (isJob) _engineSelectedJob = selected.Id;
+            else _engineSelectedItem = selected.Id;
             _quickLookup.SetBoundValue(selected.Id.ToString(CultureInfo.InvariantCulture));
         }
         BindSelectedEngineAssignment();
@@ -215,54 +226,77 @@ public sealed partial class MainForm
     {
         if (_engineAssignmentDraft is not { } draft || _engineAssignmentCatalog is not { } catalog) return;
         var isJob = EngineSubpage == EnginePage.Jobs;
-        var id = isJob ? _engineSelectedJob : _engineSelectedItem;
-        var panel = isJob ? _engineJobAssignments : _engineItemAssignments;
+        var isPerson = EngineSubpage == EnginePage.Persons;
+        var id = isPerson ? _engineSelectedPerson : isJob ? _engineSelectedJob : _engineSelectedItem;
+        var panel = isPerson ? _enginePersonAssignments : isJob ? _engineJobAssignments : _engineItemAssignments;
         if (id == null || _entityList.Items.Count == 0) { panel.ShowEmpty("没有符合筛选条件的对象。"); return; }
-        var item = !isJob ? catalog.Items.FirstOrDefault(item => item.Id == id) : null;
+        var item = !isJob && !isPerson ? catalog.Items.FirstOrDefault(entity => entity.Id == id) : null;
         if (item != null && draft.ItemValues.TryGetValue(item.Id, out var draftValue)) item = item with { Value = draftValue };
         if (item != null && draft.ItemSelectorTargets.TryGetValue(item.Id, out var draftSelector)) item = item with { Selector = draftSelector };
-        var job = isJob ? catalog.Jobs.FirstOrDefault(job => job.Id == id) : null;
+        var job = isJob ? catalog.Jobs.FirstOrDefault(entity => entity.Id == id) : null;
+        var person = isPerson ? catalog.Persons.FirstOrDefault(entity => entity.Id == id) : null;
         var effects = _engineAssignmentService.GetEffects(draft);
-        var assigned = isJob ? _engineAssignmentService.GetJobAssignments(draft, id.Value) : _engineAssignmentService.GetItemAssignments(draft, id.Value);
+        var assigned = isPerson ? _engineAssignmentService.GetPersonAssignments(draft, id.Value)
+            : isJob ? _engineAssignmentService.GetJobAssignments(draft, id.Value)
+            : _engineAssignmentService.GetItemAssignments(draft, id.Value);
         var assignedRows = new List<EngineAssignmentDisplayRow>();
         foreach (var effect in assigned)
         {
             if (isJob)
             {
                 foreach (var slot in effect.JobSlots.Where(slot => !slot.IsFree && (slot.JobId == id || slot.AffectedJobIds.Contains(id.Value))))
-                    assignedRows.Add(AssignmentRow(effect, true, item, job, slot, false));
+                    assignedRows.Add(AssignmentRow(effect, true, false, item, job, slot, null, false));
             }
-            else assignedRows.Add(AssignmentRow(effect, false, item, job, null, false));
+            else if (isPerson)
+            {
+                foreach (var slot in effect.PersonSlots.Where(slot => !slot.IsFree &&
+                             (slot.PersonId == id || slot.AffectedPersonIds.Contains(id.Value))))
+                    assignedRows.Add(AssignmentRow(effect, false, true, item, job, null, slot, false));
+            }
+            else assignedRows.Add(AssignmentRow(effect, false, false, item, job, null, null, false));
         }
         var assignedKeys = assigned.Select(effect => effect.Key).ToHashSet(StringComparer.Ordinal);
-        var pool = effects.Where(effect => (isJob ? effect.JobPoolVisible : effect.ItemPoolVisible) && !assignedKeys.Contains(effect.Key)).Select(effect => AssignmentRow(effect, isJob, item, job, null, true)).ToArray();
-        var shared = isJob ? $"兵种匹配：{catalog.JobMatchMode}；{catalog.JobLayoutEvidence}"
+        var pool = effects.Where(effect => (isPerson ? effect.PersonPoolVisible : isJob ? effect.JobPoolVisible : effect.ItemPoolVisible) &&
+                !assignedKeys.Contains(effect.Key))
+            .Select(effect => AssignmentRow(effect, isJob, isPerson, item, job, null, null, true)).ToArray();
+        var shared = isPerson ? $"个人槽：{catalog.PersonLayoutEvidence}"
+            : isJob ? $"兵种匹配：{catalog.JobMatchMode}；{catalog.JobLayoutEvidence}"
             : item == null ? string.Empty : $"当前装备特效号：{item.Selector}；共用：" +
                 (item.NeedsSpecialType && !draft.SpecialItemIds.Contains(item.Id) ? "普通类型尚未启用装备特效；分配时转换为同类特殊装备" :
                     item.Selector == 255 || item.SelectorFileOffset < 0 ? "未分配有效特效号" :
                     string.Join("、", catalog.Items.Where(other => other.SelectorFileOffset >= 0 &&
                         (!other.NeedsSpecialType || draft.SpecialItemIds.Contains(other.Id)) &&
                         draft.ItemSelectorTargets.GetValueOrDefault(other.Id, other.Selector) == item.Selector).Select(other => other.Display)));
-        panel.BindEntity((isJob ? "兵种特效 · " + job?.Display : "宝物特效 · " + item?.Display), shared, assignedRows, pool, HasAnyEngineChanges);
-        SetStatus($"{(isJob ? "兵种" : "宝物")} {id}：已分配 {assignedRows.Count} 项；特效池 {pool.Length} 项。双击可用条目加入草稿。" + (HasEngineAssignmentChanges ? " 分配草稿尚未写入。" : string.Empty));
+        var title = isPerson ? "个人特效 · " + person?.Display
+            : isJob ? "兵种特效 · " + job?.Display : "宝物特效 · " + item?.Display;
+        panel.BindEntity(title, shared, assignedRows, pool, HasAnyEngineChanges);
+        var scope = isPerson ? "人物" : isJob ? "兵种" : "宝物";
+        SetStatus($"{scope} {id}：已分配 {assignedRows.Count} 项；特效池 {pool.Length} 项。双击可用条目加入草稿。" + (HasEngineAssignmentChanges ? " 分配草稿尚未写入。" : string.Empty));
     }
 
-    private EngineAssignmentDisplayRow AssignmentRow(EngineEffectAssignmentEffect effect, bool isJob,
-        EngineEffectItemEntity? item, EngineEffectJobEntity? job, EngineEffectJobSlot? slot, bool pool)
+    private EngineAssignmentDisplayRow AssignmentRow(EngineEffectAssignmentEffect effect, bool isJob, bool isPerson,
+        EngineEffectItemEntity? item, EngineEffectJobEntity? job, EngineEffectJobSlot? slot,
+        EngineEffectPersonSlot? personSlot, bool pool)
     {
         var number = effect.PersonalEffectId?.ToString(CultureInfo.InvariantCulture) ?? (effect.Kind == EngineEffectAssignmentKind.NativeHp ? "原生HP" : effect.Kind == EngineEffectAssignmentKind.NativeMp ? "原生MP" : "—");
-        var name = pool && isJob ? effect.JobPoolDisplay : effect.Name;
-        var canSelect = isJob ? effect.CanBindJob : effect.CanBindItem;
-        var readOnlyReason = isJob ? effect.JobReadOnlyReason : effect.ItemReadOnlyReason;
+        var name = pool && (isJob || isPerson) ? (isJob ? effect.JobPoolDisplay : effect.PersonPoolDisplay) : effect.Name;
+        var canSelect = isPerson ? effect.CanBindPerson : isJob ? effect.CanBindJob : effect.CanBindItem;
+        var readOnlyReason = isPerson ? effect.PersonReadOnlyReason : isJob ? effect.JobReadOnlyReason : effect.ItemReadOnlyReason;
         if (isJob && !canSelect)
             readOnlyReason = effect.Kind is EngineEffectAssignmentKind.NativeHp or EngineEffectAssignmentKind.NativeMp
                 ? "此原生能力不使用兵种分配槽。"
                 : _engineAssignmentCatalog?.JobLayoutVerified == false
                     ? _engineAssignmentCatalog.JobLayoutEvidence
                     : string.IsNullOrWhiteSpace(readOnlyReason) ? "尚未验证此特效的真实兵种分配槽。" : readOnlyReason;
+        if (isPerson && !canSelect)
+            readOnlyReason = _engineAssignmentCatalog?.PersonLayoutVerified == false
+                ? _engineAssignmentCatalog.PersonLayoutEvidence
+                : string.IsNullOrWhiteSpace(readOnlyReason) ? "尚未验证此特效的真实人物分配槽。" : readOnlyReason;
         var valueInfo = DescribeItemValue(effect, item);
         var value = isJob ? slot?.Value.ToString(CultureInfo.InvariantCulture) ??
             (effect.SharedJobValue && effect.JobSlots.Count > 0 ? "共用N=" + effect.JobSlots[0].Value : "双击后填写")
+            : isPerson ? personSlot?.Value.ToString(CultureInfo.InvariantCulture) ??
+            (effect.PersonSlots.Count > 0 ? "共用N=" + effect.PersonSlots[0].Value : "双击后填写")
             : valueInfo.Display;
         var description = string.IsNullOrWhiteSpace(effect.Description)
             ? string.Join("；", new[] { effect.Conditions, effect.ValueSource }.Where(text => !string.IsNullOrWhiteSpace(text)))
@@ -271,7 +305,7 @@ public sealed partial class MainForm
         details.AppendLine($"{number}：{effect.Name}").AppendLine(description);
         details.AppendLine("实现状态：" + effect.ImplementationStatus);
         details.AppendLine("来源：" + effect.Source).AppendLine("数值来源：" + effect.ValueSource);
-        if (!isJob) details.AppendLine("装备值模式：" + valueInfo.Explanation);
+        if (!isJob && !isPerson) details.AppendLine("装备值模式：" + valueInfo.Explanation);
         if (effect.BindingGroup != null) details.AppendLine("本绑定组关联特效：" + string.Join("、", effect.BindingGroup.EffectIds));
         if (effect.SharedJobValue) details.AppendLine("本行人物/兵种共用N；受影响人物ID：" + string.Join("、", effect.SharedPersonIds));
         if (item != null) details.AppendLine($"宝物：{item.Display}；{item.ValueSource}；共用特效号 {item.Selector}");
@@ -286,35 +320,61 @@ public sealed partial class MainForm
             if (!binding.IsFree) details.AppendLine("影响兵种：" + string.Join("、", binding.AffectedJobIds.Select(id => _engineAssignmentCatalog?.Jobs.FirstOrDefault(candidate => candidate.Id == id)?.Display ?? id.ToString(CultureInfo.InvariantCulture))));
             if (!binding.IsFree && binding.PotentialAffectedJobIds.Count > 0) details.AppendLine("切换为同族继承后可能影响：" + string.Join("、", binding.PotentialAffectedJobIds.Select(id => _engineAssignmentCatalog?.Jobs.FirstOrDefault(candidate => candidate.Id == id)?.Display ?? id.ToString(CultureInfo.InvariantCulture))));
         }
+        foreach (var binding in effect.PersonSlots)
+        {
+            var nameForPerson = _engineAssignmentCatalog?.Persons.FirstOrDefault(candidate => candidate.Id == binding.PersonId)?.Display ?? binding.PersonId.ToString(CultureInfo.InvariantCulture);
+            details.AppendLine(binding.IsFree ? $"人物槽 {binding.Slot + 1}：空闲（1024）" : $"人物槽 {binding.Slot + 1}：{nameForPerson}，N={binding.Value}；{binding.MatchScope}");
+        }
         if (slot != null && job != null) details.AppendLine(slot.JobId == job.Id ? "当前选择由本兵种槽直接命中。" : $"当前选择由兵种 {slot.JobId} 的槽继承命中；修改或移除会影响该槽列出的全部兵种。");
         if (!canSelect) details.AppendLine("只读原因：" + readOnlyReason);
         if (HasEngineAssignmentChanges) details.AppendLine("当前显示包含未写入草稿；提交前会展示实际文件差异与影响。");
-        var occupiedByOther = !isJob && pool && CurrentItemOwners(effect).Count > 0;
-        if (!isJob && CurrentItemOwners(effect).Count > 0) details.AppendLine("已分配给：" + string.Join("、", CurrentItemOwners(effect)));
-        return new EngineAssignmentDisplayRow(effect.Key + (slot == null ? string.Empty : ":" + slot.Slot), effect.Key, number, name, value,
-            description, details.ToString(), canSelect, occupiedByOther || (pool && isJob && effect.IsJobPoolFull), slot?.Slot,
-            isJob ? slot?.Value : valueInfo.Editable ? item?.Value : null, isJob || valueInfo.Editable, readOnlyReason);
+        var occupiedByOther = !isJob && !isPerson && pool && CurrentItemOwners(effect).Count > 0;
+        if (!isJob && !isPerson && CurrentItemOwners(effect).Count > 0) details.AppendLine("已分配给：" + string.Join("、", CurrentItemOwners(effect)));
+        var slotIndex = isPerson ? personSlot?.Slot : slot?.Slot;
+        var full = pool && (isPerson ? effect.IsPersonPoolFull : isJob ? effect.IsJobPoolFull : occupiedByOther);
+        var numeric = isJob ? slot?.Value : isPerson ? personSlot?.Value : valueInfo.Editable ? item?.Value : null;
+        return new EngineAssignmentDisplayRow(effect.Key + (slotIndex == null ? string.Empty : ":" + slotIndex), effect.Key, number, name, value,
+            description, details.ToString(), canSelect, full, slotIndex, numeric, isJob || isPerson || valueInfo.Editable, readOnlyReason);
     }
 
     private void SelectEngineAssignmentEntity(int id)
     {
         if (_entityList.Items.Cast<object>().OfType<EngineAssignmentEntityChoice>().All(choice => choice.Id != id)) _engineEntityFilter.Clear();
         var index = _entityList.Items.Cast<object>().ToList().FindIndex(item => item is EngineAssignmentEntityChoice choice && choice.Id == id);
-        if (index < 0) { SetStatus($"没有找到{(EngineSubpage == EnginePage.Jobs ? "兵种" : "宝物")} {id}。", true); return; }
+        if (index < 0) { SetStatus($"没有找到{(EngineSubpage == EnginePage.Persons ? "人物" : EngineSubpage == EnginePage.Jobs ? "兵种" : "宝物")} {id}。", true); return; }
         _suppressEngineSelection = true;
         try { _entityList.SelectedIndex = index; }
         finally { _suppressEngineSelection = false; }
-        if (EngineSubpage == EnginePage.Jobs) _engineSelectedJob = id; else _engineSelectedItem = id;
+        if (EngineSubpage == EnginePage.Persons) _engineSelectedPerson = id;
+        else if (EngineSubpage == EnginePage.Jobs) _engineSelectedJob = id;
+        else _engineSelectedItem = id;
         _quickLookup.SetBoundValue(id.ToString(CultureInfo.InvariantCulture));
         BindSelectedEngineAssignment();
     }
 
-    private void StageEngineAssignment(bool isJob, EngineAssignmentDisplayRow row, bool remove)
+    private void StageEngineAssignment(bool isJob, bool isPerson, EngineAssignmentDisplayRow row, bool remove)
     {
         if (_engineAssignmentDraft is not { } draft || !row.Selectable) return;
-        if (!remove && !PrepareEnginePoolSelection(isJob, row)) return;
+        if (!remove && !PrepareEnginePoolSelection(isJob, isPerson, row)) return;
         EngineEffectAssignmentStageResult result;
-        if (!isJob)
+        if (isPerson)
+        {
+            if (_engineSelectedPerson is not { } personId) return;
+            if (remove)
+            {
+                if (row.Slot is not { } slot) return;
+                result = _engineAssignmentService.StagePersonUnbind(draft, row.Key, slot);
+            }
+            else
+            {
+                var personEffect = _engineAssignmentService.GetEffects(draft).FirstOrDefault(effect => effect.Key == row.Key);
+                if (personEffect == null) return;
+                var entered = RequestEngineAssignmentValue(personEffect.Name, null);
+                if (entered is not { } personValue) return;
+                result = _engineAssignmentService.StagePersonBind(draft, row.Key, personId, personValue);
+            }
+        }
+        else if (!isJob)
         {
             if (_engineSelectedItem is not { } itemId) return;
             result = remove ? _engineAssignmentService.StageItemUnbind(draft, row.Key) : _engineAssignmentService.StageItemBind(draft, row.Key, itemId);
@@ -334,7 +394,7 @@ public sealed partial class MainForm
             {
                 var effect = _engineAssignmentService.GetEffects(draft).FirstOrDefault(effect => effect.Key == row.Key);
                 if (effect == null) return;
-                var replacement = _enginePreparedAssignments.GetValueOrDefault(PreparationKey(true, effect));
+                var replacement = _enginePreparedAssignments.GetValueOrDefault(PreparationKey(true, false, effect));
                 var value = effect.SharedJobValue ? effect.JobSlots[0].Value : RequestEngineAssignmentValue(effect.Name, null);
                 if (value is not { } enteredValue) return;
                 result = _engineAssignmentService.StageJobBind(draft, row.Key, jobId, enteredValue, replacement);
@@ -346,16 +406,17 @@ public sealed partial class MainForm
         SetStatus(result.Message, !result.Success);
     }
 
-    private void StageEngineAssignmentValue(bool isJob, EngineAssignmentDisplayRow row)
+    private void StageEngineAssignmentValue(bool isJob, bool isPerson, EngineAssignmentDisplayRow row)
     {
         if (_engineAssignmentDraft is not { } draft || !row.Selectable || !row.CanEditValue) return;
         var effect = draft.Catalog.Effects.FirstOrDefault(effect => effect.Key == row.Key);
-        if (isJob && effect?.SharedJobValue == true && !ConfirmEngineAssignment("修改本行共用N",
+        if ((isJob || isPerson) && effect?.SharedJobValue == true && !ConfirmEngineAssignment("修改本行共用N",
                 "此值由本行人物/兵种共用。人物ID：" + string.Join("、", effect.SharedPersonIds) + "。继续修改？")) return;
         var value = RequestEngineAssignmentValue(row.Name, row.NumericValue);
         if (value is not { } enteredValue) return;
-        var result = isJob && row.Slot is { } slot ? _engineAssignmentService.StageJobValue(draft, row.Key, slot, enteredValue)
-            : !isJob && _engineSelectedItem is { } item ? _engineAssignmentService.StageItemValue(draft, item, enteredValue)
+        var result = isPerson && row.Slot is { } personSlot ? _engineAssignmentService.StagePersonValue(draft, row.Key, personSlot, enteredValue)
+            : isJob && row.Slot is { } slot ? _engineAssignmentService.StageJobValue(draft, row.Key, slot, enteredValue)
+            : !isJob && !isPerson && _engineSelectedItem is { } item ? _engineAssignmentService.StageItemValue(draft, item, enteredValue)
             : EngineEffectAssignmentStageResult.Failed("没有可修改的数值来源。");
         if (!result.Success) MessageBox.Show(this, result.Message, "特效数值", MessageBoxButtons.OK, MessageBoxIcon.Information);
         BindSelectedEngineAssignment();
@@ -398,6 +459,7 @@ public sealed partial class MainForm
     internal TabControl EngineSubTabsForSmokeTest => _engineSubTabs;
     internal EngineAssignmentPanel EngineItemsForSmokeTest => _engineItemAssignments;
     internal EngineAssignmentPanel EngineJobsForSmokeTest => _engineJobAssignments;
+    internal EngineAssignmentPanel EnginePersonForSmokeTest => _enginePersonAssignments;
     internal EngineEffectAssignmentDraft? EngineAssignmentDraftForSmokeTest => _engineAssignmentDraft;
     internal void SelectEngineAssignmentForSmokeTest(int id) => SelectEngineAssignmentEntity(id);
     private sealed record EngineAssignmentEntityChoice(int Id, string Name) { public override string ToString() => $"{Id}：{Name}"; }

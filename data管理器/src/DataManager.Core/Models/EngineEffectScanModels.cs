@@ -370,6 +370,13 @@ public sealed record EngineEffectScanRow
     public long NameSlotOffset { get; init; }
     public long DescriptionSlotOffset { get; init; }
     public int NameCapacity { get; init; }
+    /// <summary>Item/equipment name pool slot for this effect id (a separate pool from the personal/job name).</summary>
+    public bool HasItemNameSlot { get; init; }
+    public string ItemName { get; init; } = string.Empty;
+    public long ItemNameSlotOffset { get; init; } = -1;
+    /// <summary>6.6 item/equipment suffix type byte at Ekd5.exe +0x4CB6BA; null when the base has no verified table.</summary>
+    public byte? ItemSuffixByte { get; init; }
+    public string ItemSuffixLabel { get; init; } = string.Empty;
     public IReadOnlyList<EngineEffectCallSite> CallSiteDetails { get; init; } = [];
     public IReadOnlyList<EngineEffectCallSite> DerivedCallDetails { get; init; } = [];
     public IReadOnlyList<EngineEffectCallSite> TableCallDetails { get; init; } = [];

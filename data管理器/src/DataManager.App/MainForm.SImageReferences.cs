@@ -43,6 +43,31 @@ public sealed partial class MainForm
         }
     }
 
+    private async void LocateJobSImage(int jobId, int faction)
+    {
+        try
+        {
+            if (jobId is < 0 or > 79 || faction is < 0 or > 2) return;
+            var root = _workspace.RootPath;
+            // The job preview card already shows this physical unit image.
+            var imageNumber = jobId * 3 + faction + 1;
+            var factionName = new[] { "我军", "友军", "敌军" }[faction];
+            _lastResourceCategory = "S";
+            var tab = _moduleTabs.TabPages.Cast<TabPage>().Single(page => Equals(page.Tag, "__resources"));
+            _moduleTabs.SelectedTab = tab;
+            if (!_resourceModule || _workspace.RootPath != root) return;
+            var located = await _imageEditor.LocateSPhysicalImageAsync(imageNumber);
+            if (_workspace.RootPath != root || !_resourceModule) return;
+            SetStatus(located
+                ? $"已跳转至图片设定 / S 形象，定位兵种 {jobId} {factionName} 的 S_{imageNumber:000}。"
+                : $"未找到兵种 {jobId} {factionName} 的 S_{imageNumber:000}，请检查当前项目的图片资源。", !located);
+        }
+        catch (Exception ex) when (ex is ArgumentException or InvalidOperationException or IOException or InvalidDataException)
+        {
+            SetStatus("兵种形象跳转失败：" + ex.Message, true);
+        }
+    }
+
     private IReadOnlyList<SImageAssignmentReference>? GetCurrentSAssignmentReferences()
         => WorkspaceReadCache.For(_workspace).GetOrCreateData("image-s-references",
             [new("person-s-assign", "ID"), new("person-s-assign", "S形象ID"),
