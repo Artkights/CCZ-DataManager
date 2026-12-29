@@ -19,6 +19,7 @@ public sealed class AbilityTierPanel : UserControl
     public AbilityTierPanel()
     {
         Dock = DockStyle.Fill;
+        Margin = Padding.Empty;
         _grid.Columns.Add(new DataGridViewTextBoxColumn { Name = "Ordinal", HeaderText = "档位", ReadOnly = true, FillWeight = 28 });
         _grid.Columns.Add(new DataGridViewTextBoxColumn { Name = "Threshold", HeaderText = "阈值", FillWeight = 36 });
         _grid.Columns.Add(new DataGridViewTextBoxColumn { Name = "Label", HeaderText = "显示", FillWeight = 36 });
@@ -27,14 +28,17 @@ public sealed class AbilityTierPanel : UserControl
         var hint = new Label { Text = "显示最多2字节", AccessibleDescription = "按 GBK 编码计算，显示最多 2 字节", AutoSize = true, Margin = new Padding(4, 3, 0, 0) };
         void FitHint()
         {
-            var tablePoints = Math.Min(9f, Font.SizeInPoints);
+            bool compact = ClientSize.Height < 145;
+            title.Visible = !compact;
+            hint.Visible = !compact && ClientSize.Width >= 280;
+            var tablePoints = Math.Min(compact ? 7.5f : 9f, Font.SizeInPoints);
             if (_tableFont == null || Math.Abs(_tableFont.SizeInPoints - tablePoints) > .01f)
             {
                 var previousTable = _tableFont; _tableFont = new Font(Font.FontFamily, tablePoints);
                 _grid.Font = title.Font = _add.Font = _delete.Font = _tableFont;
                 _grid.ColumnHeadersHeightSizeMode = DataGridViewColumnHeadersHeightSizeMode.DisableResizing;
-                _grid.ColumnHeadersHeight = _tableFont.Height + 8;
-                _grid.RowTemplate.Height = _tableFont.Height + 8;
+                _grid.ColumnHeadersHeight = _tableFont.Height + (compact ? 1 : 8);
+                _grid.RowTemplate.Height = _tableFont.Height + (compact ? 1 : 8);
                 foreach (DataGridViewRow row in _grid.Rows) row.Height = _grid.RowTemplate.Height;
                 previousTable?.Dispose();
             }
@@ -47,7 +51,7 @@ public sealed class AbilityTierPanel : UserControl
             hint.MaximumSize = new Size(Math.Max(110, ClientSize.Width - _add.PreferredSize.Width - _delete.PreferredSize.Width - 44), 0);
         }
         FontChanged += (_, _) => FitHint(); SizeChanged += (_, _) => FitHint();
-        var body = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 3, Padding = new Padding(3), Margin = Padding.Empty };
+        var body = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 3, Padding = Padding.Empty, Margin = Padding.Empty };
         body.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         body.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         body.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
@@ -55,8 +59,39 @@ public sealed class AbilityTierPanel : UserControl
         body.Controls.Add(title, 0, 0);
         body.Controls.Add(_grid, 0, 1);
         var commands = new FlowLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, WrapContents = true, Margin = Padding.Empty };
+        _grid.Margin = _add.Margin = _delete.Margin = Padding.Empty;
         commands.Controls.AddRange([_add, _delete, hint]); body.Controls.Add(commands, 0, 2);
         Controls.Add(body);
+        void FitCommands()
+        {
+            bool side = ClientSize.Height < 90;
+            if (side == (commands.Parent == this)) return;
+            if (side)
+            {
+                commands.AutoSize = false;
+                commands.Dock = DockStyle.Right;
+                commands.Width = 64;
+                commands.WrapContents = false;
+                commands.FlowDirection = FlowDirection.TopDown;
+                foreach (var button in new[] { _add, _delete })
+                {
+                    button.AutoSize = false;
+                    button.Size = new Size(64, 28);
+                }
+                Controls.Add(commands);
+                commands.SendToBack();
+            }
+            else
+            {
+                commands.Dock = DockStyle.Fill;
+                commands.FlowDirection = FlowDirection.LeftToRight;
+                commands.WrapContents = commands.AutoSize = true;
+                _add.AutoSize = _delete.AutoSize = true;
+                body.Controls.Add(commands, 0, 2);
+            }
+        }
+        SizeChanged += (_, _) => FitCommands();
+        FitCommands();
         FitHint();
         _grid.CurrentCellDirtyStateChanged += (_, _) => { if (!_binding) { _dirty = true; PendingChangesChanged?.Invoke(this, EventArgs.Empty); } };
         _grid.CellEndEdit += (_, _) => { if (!_binding) Flush(); };

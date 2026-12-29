@@ -40,7 +40,7 @@ public sealed partial class MainForm : IWorkspaceDraftParticipant
 
     private void ShowTransformView()
     {
-        _engineDetail.Visible = false; _engineItemAssignments.Visible = false; _engineJobAssignments.Visible = false; _enginePersonAssignments.Visible = false;
+        _engineDetail.Visible = false; _engineItemAssignments.Visible = false; _engineSelectorAssignments.Visible = false; _engineJobAssignments.Visible = false; _enginePersonAssignments.Visible = false;
         _constantPanel.Visible = false; _grid.Visible = false; _businessEditor.Visible = false; _imageEditor.Visible = false;
         _entityList.Visible = true; _quickLookup.Visible = true;
         _engineOnlyWithCalls.Visible = false; _engineCancelScan.Visible = false;

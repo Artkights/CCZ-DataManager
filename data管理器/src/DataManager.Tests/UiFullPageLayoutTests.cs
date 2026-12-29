@@ -150,7 +150,7 @@ internal static class UiFullPageLayoutTests
             for (var ancestor = control.Parent; ancestor != null; ancestor = ancestor.Parent)
             {
                 var client = ancestor.RectangleToScreen(ancestor.ClientRectangle); client.Inflate(1, 1);
-                TestSupport.Assert(client.Contains(bounds), $"{caption}输入框超出页面边界：{bounds}/{client}。");
+                TestSupport.Assert(client.Contains(bounds), $"{caption}输入框超出页面边界：{control.GetType().Name}/{control.Name} {bounds}/{client}；表={table.Name}，宿主={table.Parent?.Parent?.Parent?.Name}。");
                 if (ReferenceEquals(ancestor, page)) break;
             }
         }

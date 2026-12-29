@@ -33,7 +33,7 @@ public static class TierScanner
         foreach (var section in pe.Sections.Where(s => s.IsExecutable))
         {
             int start = pe.VaToOffset(section.VirtualAddress);
-            int length = checked((int)Math.Min(section.RawSize, (uint)(pe.Bytes.Length - start)));
+            int length = checked((int)Math.Min(section.MappedSize, (uint)(pe.Bytes.Length - start)));
             for (int i = 0; i + TierPrologue.Length <= length; i++)
             {
                 if (!Matches(pe.Bytes, start + i, TierPrologue)) continue;
@@ -277,7 +277,7 @@ public static class TierScanner
         foreach (var section in pe.Sections.Where(s => s.IsExecutable))
         {
             int start = pe.VaToOffset(section.VirtualAddress);
-            int length = checked((int)Math.Min(section.RawSize, (uint)(pe.Bytes.Length - start)));
+            int length = checked((int)Math.Min(section.MappedSize, (uint)(pe.Bytes.Length - start)));
             for (int i = 0; i + 5 <= length; i++)
             {
                 if (pe.Bytes[start + i] != 0xE8) continue;
@@ -297,7 +297,7 @@ public static class TierScanner
         foreach (var section in pe.Sections.Where(s => s.IsExecutable))
         {
             int start = pe.VaToOffset(section.VirtualAddress);
-            int length = checked((int)Math.Min(section.RawSize, (uint)(pe.Bytes.Length - start)));
+            int length = checked((int)Math.Min(section.MappedSize, (uint)(pe.Bytes.Length - start)));
             for (int i = 0; i + 5 <= length; i++)
             {
                 if (pe.Bytes[start + i] != 0xBA) continue;
@@ -358,7 +358,7 @@ public static class TierScanner
         foreach (var section in pe.Sections.Where(s => s.IsExecutable))
         {
             int start = pe.VaToOffset(section.VirtualAddress);
-            int length = checked((int)Math.Min(section.RawSize, (uint)(pe.Bytes.Length - start)));
+            int length = checked((int)Math.Min(section.MappedSize, (uint)(pe.Bytes.Length - start)));
             for (int i = 0; i < length; i++)
             {
                 byte op = pe.Bytes[start + i];
@@ -384,7 +384,7 @@ public static class TierScanner
         foreach (var section in pe.Sections.Where(s => s.IsExecutable))
         {
             int start = pe.VaToOffset(section.VirtualAddress);
-            int length = checked((int)Math.Min(section.RawSize, (uint)(pe.Bytes.Length - start)));
+            int length = checked((int)Math.Min(section.MappedSize, (uint)(pe.Bytes.Length - start)));
             int runStart = -1;
             byte fill = 0;
             for (int i = 0; i <= length; i++)
@@ -416,7 +416,7 @@ public static class TierScanner
     {
         var ranges = pe.Sections
             .Where(s => s.IsExecutable)
-            .Select(s => (Start: s.VirtualAddress, End: s.VirtualAddress + s.RawSize))
+            .Select(s => (Start: s.VirtualAddress, End: s.VirtualAddress + s.MappedSize))
             .ToArray();
         var values = new List<uint>();
         for (int i = 0; i + 4 <= pe.Bytes.Length; i++)
@@ -443,7 +443,7 @@ public static class TierScanner
         foreach (var section in pe.Sections.Where(s => s.IsExecutable))
         {
             int start = pe.VaToOffset(section.VirtualAddress);
-            int length = checked((int)Math.Min(section.RawSize, (uint)(pe.Bytes.Length - start)));
+            int length = checked((int)Math.Min(section.MappedSize, (uint)(pe.Bytes.Length - start)));
             int hit = IndexOf(pe.Bytes.AsSpan(start, length).ToArray(), "TIER1"u8.ToArray());
             if (hit < 0) continue;
             uint markerVa = section.VirtualAddress + (uint)hit;

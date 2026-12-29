@@ -86,11 +86,16 @@ internal static class AssignmentPoolAuditTests
             JobGreyNoRow = jobGrey.Count(effect => effect.JobSlots.Count == 0)
         };
 
-        Console.WriteLine($"ASSIGNMENT_POOL_AUDIT {name} effects={summary.Total} " +
+        Console.WriteLine($"ASSIGNMENT_POOL_AUDIT {name} profile={workspace.ActiveProfile.ProfileId}/{workspace.ActiveProfile.VariantId} effects={summary.Total} " +
             $"itemPool={summary.ItemPoolVisible} itemSelectable={summary.ItemSelectable} itemGrey={summary.ItemGrey} " +
             $"(noCall={summary.ItemGreyNoCall}/unwritable={summary.ItemGreyUnwritable}) " +
             $"jobPool={summary.JobPoolVisible} jobSelectable={summary.JobSelectable} jobGrey={summary.JobGrey} " +
-            $"(beyondTable={summary.JobGreyBeyondTable}/noRow={summary.JobGreyNoRow}) jobLayout={summary.JobLayoutVerified}");
+            $"(beyondTable={summary.JobGreyBeyondTable}/noRow={summary.JobGreyNoRow}) jobLayout={summary.JobLayoutVerified} " +
+            $"selectors={catalog.Selectors.Count} selectorItems={catalog.Selectors.Count(selector => selector.HasActiveItems)} " +
+            $"itemNames={catalog.ItemEffectNames.Count} namedSlots={catalog.ItemEffectNames.Keys.Count(key => key is >= 0x1A and < 0xFF)} " +
+            $"itemSlots={catalog.ItemEffectSlotIds.Count}");
+        foreach (var selector in catalog.Selectors.Where(selector => selector.HasActiveItems).Take(12))
+            Console.WriteLine($"  SELECTOR 0x{selector.Selector:X2} {selector.Name} items={selector.ItemCount} ({string.Join(",", selector.ItemIds)})");
         foreach (var effect in itemGrey)
             Console.WriteLine($"  ITEM_GREY {effect.Key} {effect.Name} | {effect.ItemReadOnlyReason}");
         foreach (var effect in jobGrey)
@@ -105,7 +110,13 @@ internal static class AssignmentPoolAuditTests
             item.SelectorFileOffset, item.ValueFileOffset, item.NeedsSpecialType, item.TypeValue,
             item.SharedItemIds
         }).ToArray();
-        File.WriteAllText(path, JsonSerializer.Serialize(new { Summary = summary, Items = items, Effects = rows }, new JsonSerializerOptions
+        var selectors = catalog.Selectors.Select(selector => new
+        {
+            selector.Selector, selector.Name, selector.ItemCount, selector.HasActiveItems, selector.Source, selector.ItemIds,
+            Effects = catalog.Effects.Where(effect => effect.ItemPoolVisible && effect.ItemSelectors.Contains(selector.Selector))
+                .Select(effect => new { effect.Key, effect.Name, Kind = effect.Kind.ToString(), effect.ItemSelectors }).ToArray()
+        }).ToArray();
+        File.WriteAllText(path, JsonSerializer.Serialize(new { Summary = summary, Selectors = selectors, Items = items, Effects = rows }, new JsonSerializerOptions
         {
             WriteIndented = true,
             Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping

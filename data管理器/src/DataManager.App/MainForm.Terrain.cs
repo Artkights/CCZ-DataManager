@@ -11,13 +11,20 @@ public sealed partial class MainForm
     private const string TerrainTabKey = "__terrain";
 
     private readonly Panel _terrainHost = new() { Dock = DockStyle.Fill, Visible = false };
-    private readonly TerrainEditorPanel _terrainEditor = new() { Dock = DockStyle.Fill };
+    private TerrainEditorPanel? _terrainEditor;
     private bool _refreshingTerrainList;
 
     private bool IsTerrainTab => _moduleTabs.SelectedTab?.Tag as string == TerrainTabKey;
 
     private void InitializeTerrainEditor()
     {
+        _entityList.DrawItem += DrawTerrainItem;
+    }
+
+    private void EnsureTerrainEditor()
+    {
+        if (_terrainEditor != null) return;
+        _terrainEditor = new TerrainEditorPanel { Dock = DockStyle.Fill };
         _terrainHost.Controls.Add(_terrainEditor);
         _terrainEditor.Host = new WinFormsTerrainEditorHost(() => this);
         _terrainEditor.SlotsChanged += (_, _) =>
@@ -32,21 +39,22 @@ public sealed partial class MainForm
         };
         _terrainEditor.PendingChanged += (_, _) => RefreshDirtyState();
         _terrainEditor.StatusChanged += (_, text) => SetStatus(text);
-        _entityList.DrawItem += DrawTerrainItem;
+        LoadTerrainWorkspace();
     }
 
     private void LoadTerrainWorkspace()
     {
-        if (string.IsNullOrWhiteSpace(_workspace.RootPath)) return;
+        if (_terrainEditor == null || string.IsNullOrWhiteSpace(_workspace.RootPath)) return;
         _terrainEditor.BindProject(_workspace.RootPath, Path.Combine(_workspace.RootPath, "notes"),
             _workspace.ActiveProfile.ProfileId);
     }
 
-    private void ReleaseTerrainWorkspace() => _terrainEditor.ReleaseProject();
+    private void ReleaseTerrainWorkspace() => _terrainEditor?.ReleaseProject();
 
     /// <summary>进入地形设定：不折叠左栏，左栏改为自绘列出全部槽位与孤儿底图。</summary>
     private void ShowTerrainView()
     {
+        EnsureTerrainEditor();
         _businessKind = null;
         _resourceModule = false;
         _currentModule = null;
@@ -58,7 +66,9 @@ public sealed partial class MainForm
         _historyFilter.Visible = false;
         _quickLookup.Visible = false;
         _emptyQueryLabel.Visible = false;
-        _tableSelector.Items.Clear();
+        _tableSelector.BeginUpdate();
+        try { _tableSelector.Items.Clear(); }
+        finally { _tableSelector.EndUpdate(); }
         _tableSelector.Enabled = false;
         if (_navigationSplit != null) _navigationSplit.Panel1Collapsed = false;
 
@@ -68,7 +78,7 @@ public sealed partial class MainForm
         _entityList.ItemHeight = TerrainListStyle.ComputeRowHeight(_entityList.Font, _entityList.DeviceDpi);
         RefreshTerrainList();
 
-        SetStatus(_terrainEditor.HasProject
+        SetStatus(_terrainEditor!.HasProject
             ? "地形设定：左栏列出全部 Hexzmap 槽位与孤儿底图；保存只改地形格，替换底图/修复地形槽各自先备份。"
             : "尚未打开工程：地形设定需要 hexzmap.e5 与 map 目录。");
         RefreshDirtyState();
@@ -78,6 +88,7 @@ public sealed partial class MainForm
     {
         if (!IsTerrainTab) return;
 
+        if (_terrainEditor == null) return;
         var target = _terrainEditor.SelectedSlot;
         var previousKey = target?.SortKey ?? (_entityList.SelectedItem as TerrainChoice)?.Slot.SortKey;
         var previousOrphan = target?.IsOrphan ?? (_entityList.SelectedItem as TerrainChoice)?.Slot.IsOrphan ?? false;

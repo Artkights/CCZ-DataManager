@@ -4,6 +4,7 @@ using System.Globalization;
 using DataManager.Core.Binary;
 using DataManager.Core.Editing;
 using DataManager.Core.History;
+using DataManager.Core.Domain;
 using DataManager.Core.Models;
 
 namespace DataManager.Core.Scanner;
@@ -55,6 +56,9 @@ public sealed class EngineEffectWriteService
             if (row is not { HasDescriptionSlot: true }) errors.Add("当前引擎没有此说明槽，说明只读。");
             else if (imsgBytes != null) AddDescriptionChange(workspace, request, changes, errors);
         }
+
+        if (!callOnly && request.NewItemSuffix is { } itemSuffix)
+            AddItemSuffixChange(workspace, request, report.EngineVersion, itemSuffix, changes, errors);
 
         foreach (var edit in request.NewCalls.Values.Concat(request.CallEdits))
             AddCallChanges(report, request.EffectId, edit, changes, errors);
@@ -223,6 +227,29 @@ public sealed class EngineEffectWriteService
             Kind = EngineEffectWriteChangeKind.NameSlot,
             ExpectedName = EngineEffectSlotRules.DecodeName(after),
             ExpectedSuffix = after[EngineEffectLayout.NameSuffixOffset]
+        });
+    }
+
+    private static void AddItemSuffixChange(ProjectWorkspace workspace, EngineEffectWriteRequest request,
+        string version, byte itemSuffix, List<EngineEffectWriteChange> changes, List<string> errors)
+    {
+        var edit = ItemEffectSuffixService.Preview(workspace, request.EffectId, itemSuffix, version);
+        if (edit.ValidationError != null)
+        {
+            errors.Add("宝物后缀：" + edit.ValidationError);
+            return;
+        }
+        if (!edit.IsChanged) return;
+        AddChange(changes, errors, new EngineEffectWriteChange
+        {
+            EffectId = request.EffectId,
+            FilePath = edit.FilePath,
+            FileOffset = edit.FileOffset,
+            DisplayName = $"宝物后缀类型（0x{itemSuffix:X2}）",
+            BeforeBytes = edit.BeforeBytes,
+            AfterBytes = edit.AfterBytes,
+            Kind = EngineEffectWriteChangeKind.ItemSuffix,
+            ExpectedItemSuffix = itemSuffix
         });
     }
 
@@ -471,6 +498,10 @@ public sealed class EngineEffectWriteService
                     if (!description.Exists ||
                         !description.Text.Equals(change.ExpectedDescription, StringComparison.Ordinal))
                         throw new InvalidDataException($"{change.DisplayName} 写入后说明复读不一致。");
+                    break;
+                case EngineEffectWriteChangeKind.ItemSuffix:
+                    if (actual.Length != 1 || actual[0] != change.ExpectedItemSuffix)
+                        throw new InvalidDataException($"{change.DisplayName} 写入后宝物后缀复读不一致。");
                     break;
             }
         }

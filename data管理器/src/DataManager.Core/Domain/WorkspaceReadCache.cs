@@ -30,6 +30,7 @@ public sealed class WorkspaceReadCache : IDisposable
     private static long _nextDocumentIdentity;
     private readonly ProjectWorkspace _workspace;
     private readonly Dictionary<string, DocumentEntry> _documents = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<string, IReadOnlyList<RecordQueryDependency>> _navigationDependencyCache = new(StringComparer.Ordinal);
     private readonly Dictionary<string, LinkedListNode<CacheItem>> _items = new(StringComparer.Ordinal);
     private readonly LinkedList<CacheItem> _recent = new();
     private long _budgetBytes = DefaultBudgetBytes;
@@ -116,14 +117,7 @@ public sealed class WorkspaceReadCache : IDisposable
             if (!TryDocument(key, out var entry)) { result.Append("missing;"); continue; }
             if (schemaOnly || dependency.FieldName == null) entry.CheckSchema();
             else { entry.CheckColumn("ID"); entry.CheckColumn(dependency.FieldName); }
-            result.Append(entry.Identity).Append('/').Append(entry.SchemaVersion);
-            if (!schemaOnly)
-            {
-                result.Append('/').Append(entry.StructureVersion).Append('/');
-                if (dependency.FieldName is { } field)
-                    result.Append(field.Length).Append(':').Append(field).Append('/').Append(entry.ColumnVersion(field));
-                else result.Append('*').Append(entry.ValueVersion);
-            }
+            result.Append(entry.DependencyToken(dependency.FieldName, schemaOnly));
             result.Append(';');
         }
         if (all) result.Append("external=").Append(_externalVersion);
@@ -169,7 +163,13 @@ public sealed class WorkspaceReadCache : IDisposable
             rows = new();
             var column = document.Data.Columns["ID"]!;
             foreach (DataRow row in document.Data.Rows)
-                if (row.RowState != DataRowState.Deleted && TryId(row[column], out var rowId)) rows.TryAdd(rowId, row);
+            {
+                if (row.RowState == DataRowState.Deleted) continue;
+                var value = row[column];
+                // ID is stored as an int column; avoid a string round-trip per row.
+                if (value is int typedId) rows.TryAdd(typedId, row);
+                else if (TryId(value, out var rowId)) rows.TryAdd(rowId, row);
+            }
             Put(entry.IndexKey, rows, 128L + rows.Count * 56L);
             _rowIndexBuilds++;
         }
@@ -193,8 +193,11 @@ public sealed class WorkspaceReadCache : IDisposable
         var version = GetVersion(GetNavigationDependencies(keys));
         var cacheKey = $"navigation:{kind}:{version}";
         if (TryGet<IReadOnlyList<RecordPresentation>>(cacheKey, out var records)) return records;
-        records = Array.AsReadOnly(keys.Where(_workspace.Documents.ContainsKey).Select(_workspace.GetDocument)
-            .SelectMany(GetTableRecords).DistinctBy(record => record.Id).OrderBy(record => record.Id).ToArray());
+        var tables = keys.Where(_workspace.Documents.ContainsKey).Select(_workspace.GetDocument).ToArray();
+        records = tables.Length == 1
+            ? Array.AsReadOnly(tables[0] is { } only ? GetTableRecords(only).DistinctBy(record => record.Id).ToArray() : [])
+            : Array.AsReadOnly(tables.SelectMany(GetTableRecords).DistinctBy(record => record.Id)
+                .OrderBy(record => record.Id).ToArray());
         Put(cacheKey, records, EstimateRecords(records));
         return records;
     }
@@ -223,6 +226,25 @@ public sealed class WorkspaceReadCache : IDisposable
 
     /// <summary>Identity/name dependencies follow the same physical and business axes as presentation.</summary>
     public IReadOnlyList<RecordQueryDependency> GetNavigationDependencies(IEnumerable<string> tableKeys)
+    {
+        var keys = tableKeys.Distinct(StringComparer.OrdinalIgnoreCase)
+            .OrderBy(value => value, StringComparer.OrdinalIgnoreCase).ToArray();
+        var cacheKey = string.Join("\u0001", keys) + "|" + DocumentsSignature();
+        if (_navigationDependencyCache.TryGetValue(cacheKey, out var cached)) return cached;
+        var computed = BuildNavigationDependencies(keys);
+        if (_navigationDependencyCache.Count >= 256) _navigationDependencyCache.Clear();
+        _navigationDependencyCache[cacheKey] = computed;
+        return computed;
+    }
+
+    private long DocumentsSignature()
+    {
+        long hash = _workspace.Documents.Count;
+        foreach (var pair in _workspace.Documents) hash = unchecked(hash * 31 + RuntimeHelpers.GetHashCode(pair.Value));
+        return hash;
+    }
+
+    private IReadOnlyList<RecordQueryDependency> BuildNavigationDependencies(IEnumerable<string> tableKeys)
     {
         var result = new HashSet<RecordQueryDependency>();
         var visited = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -370,6 +392,9 @@ public sealed class WorkspaceReadCache : IDisposable
         private SchemaColumn[] _schema = [];
         private Dictionary<string, SchemaColumn> _schemaNames = new(StringComparer.Ordinal);
         private long _unknownVersion;
+        private string? _schemaToken;
+        private string? _valueToken;
+        private readonly Dictionary<string, string> _columnTokens = new(StringComparer.Ordinal);
         public DocumentEntry(TableDocument document)
         {
             Document = document;
@@ -391,6 +416,23 @@ public sealed class WorkspaceReadCache : IDisposable
         public long ValueVersion { get; private set; }
         public string IndexKey { get; private set; } = string.Empty;
         public long ColumnVersion(string field) => _columns.GetValueOrDefault(field) + _unknownVersion;
+
+        /// <summary>Build the same version text as before, but cache the unchanged per-field pieces.</summary>
+        public string DependencyToken(string? field, bool schemaOnly)
+        {
+            if (schemaOnly) return _schemaToken ??= $"{Identity}/{SchemaVersion}";
+            if (field == null) return _valueToken ??= $"{Identity}/{SchemaVersion}/{StructureVersion}/*{ValueVersion}";
+            if (!_columnTokens.TryGetValue(field, out var token))
+                _columnTokens[field] = token = $"{Identity}/{SchemaVersion}/{StructureVersion}/{field.Length}:{field}/{ColumnVersion(field)}";
+            return token;
+        }
+
+        private void BumpToken()
+        {
+            _schemaToken = null;
+            _valueToken = null;
+            _columnTokens.Clear();
+        }
 
         public void CheckColumn(string field)
         {
@@ -428,6 +470,7 @@ public sealed class WorkspaceReadCache : IDisposable
             _columns[field] = _columns.GetValueOrDefault(field) + 1;
             _columnReported.Add(e.Row);
             if (field == "ID") StructureChanged();
+            BumpToken();
         }
 
         private void RowChanged(object? sender, DataRowChangeEventArgs e)
@@ -444,7 +487,7 @@ public sealed class WorkspaceReadCache : IDisposable
         { _columnReported.Clear(); UnknownChange(); }
         private void SchemaChanged(object? sender, CollectionChangeEventArgs e)
         { CaptureSchema(); SchemaVersion++; _columns.Clear(); UnknownChange(); }
-        private void UnknownChange() { ValueVersion++; _unknownVersion++; StructureChanged(); }
+        private void UnknownChange() { ValueVersion++; _unknownVersion++; BumpToken(); StructureChanged(); }
         private void StructureChanged() { StructureVersion++; UpdateIndexKey(); }
         private void UpdateIndexKey() => IndexKey = $"rows:{Identity}:{StructureVersion}:{SchemaVersion}";
 

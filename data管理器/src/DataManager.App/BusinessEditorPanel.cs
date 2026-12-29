@@ -305,6 +305,7 @@ public sealed partial class BusinessEditorPanel : UserControl, IEditorViewLifecy
             if (TryRebindCompactEntity(kind, id)) return;
             BeginPreviewBinding();
             _entityRebinders.Clear();
+            _jobSeriesNameRefreshers.Clear();
             _resourcePickerRefreshers.Clear();
             _rangePickerRefreshers.Clear();
             _compactLayoutSignature = null;
@@ -448,13 +449,35 @@ public sealed partial class BusinessEditorPanel : UserControl, IEditorViewLifecy
             if (submitted == lastSubmitted) return true;
             try
             {
-                var applied = _workspace.ApplyCompositeTransaction($"编辑 {_title.Text} / {field.Name}", [new(document.Definition.Key, rowIndex, field.Name, value)]);
+                var edits = new List<CompositeCellEdit> { new(document.Definition.Key, rowIndex, field.Name, value) };
+                if (document.AccessoryRule != AccessoryRule.Standard &&
+                    ItemTypeService.Resolve(document, rowIndex) is { Category: ItemCategory.Accessory } accessory &&
+                    int.TryParse(submitted, out var number))
+                {
+                    var rowData = document.Data.Rows[rowIndex];
+                    int priorSelector = Convert.ToInt32(rowData[accessory.IsCategoryMarker ? "装备特效号" : "宝物类型"]);
+                    int nextSelector = field.Name == (accessory.IsCategoryMarker ? "装备特效号" : "宝物类型") ? number : priorSelector;
+                    int nextOffset = document.AccessoryRule.Offset(nextSelector, Convert.ToInt32(rowData["装备特效值"]));
+                    int oldOffset = accessory.Layout.EffectValueOffset!.Value;
+                    int wanted = number;
+                    if (priorSelector != nextSelector && nextSelector >= 26 && nextSelector < 255 && nextOffset != oldOffset)
+                    {
+                        wanted = Convert.ToInt32(rowData[oldOffset == 0x16 ? "装备特效值" : "初始能力"]);
+                        edits.Add(new(document.Definition.Key, rowIndex, nextOffset == 0x16 ? "装备特效值" : "初始能力", wanted));
+                    }
+                    if (document.AccessoryRule.FallsBack(nextSelector) && nextOffset == 0x16 && wanted == 0 &&
+                        (field.Name == "装备特效值" || edits.Count > 1))
+                        edits.Add(new(document.Definition.Key, rowIndex, "初始能力", 0));
+                }
+                var applied = _workspace.ApplyCompositeTransaction($"编辑 {_title.Text} / {field.Name}", edits);
                 lastSubmitted = submitted;
                 _errors.SetError(control, string.Empty);
                 if (applied.Applied)
                 {
                     OnEdited();
-                    if (_kind == BusinessPageKind.Items && field.Name is "宝物类型" or "装备特效号" &&
+                    if (document.Definition.Key == "job-series" && field.Name == "名称")
+                        RefreshJobSeriesNameViews();
+                    if (_kind == BusinessPageKind.Items && field.Name is "宝物类型" or "装备特效号" or "装备特效值" &&
                         IsHandleCreated && CompactLayoutSignature(_kind, _id) != _compactLayoutSignature)
                     {
                         var editedId = _id;
@@ -582,6 +605,7 @@ public sealed partial class BusinessEditorPanel : UserControl, IEditorViewLifecy
             {
                 Dock = DockStyle.Fill,
                 Enabled = editable,
+                DeferLargeList = document.Definition.Key == "shops",
                 IdOnly = idOnly,
                 RangePreviewMode = isRangeField
             };
@@ -987,10 +1011,11 @@ public sealed partial class BusinessEditorPanel : UserControl, IEditorViewLifecy
             if (field == null) return;
             var layout = FormLayout(); tab.Controls.Add(layout);
             AddFormRow(layout, "装备类型", new Label { Text = $"{semantics.TypeValue}：{column}（同类型宝物共享许可）", AutoSize = true });
-            foreach (DataRow row in growth.Data.Rows)
+            for (var rowIndex = 0; rowIndex < growth.Data.Rows.Count; rowIndex++)
             {
+                var row = growth.Data.Rows[rowIndex];
                 var id = Convert.ToInt32(row["ID"], CultureInfo.InvariantCulture);
-                AddFormRow(layout, $"{id}：{NameOf("detailed-jobs", id)}", CreateEditor(growth, row, growth.Data.Rows.IndexOf(row), field));
+                AddFormRow(layout, $"{id}：{NameOf("detailed-jobs", id)}", CreateEditor(growth, row, rowIndex, field));
             }
         }
         RenderPermissions();
@@ -1683,6 +1708,15 @@ public sealed partial class BusinessEditorPanel : UserControl, IEditorViewLifecy
         return grid;
     }
     private void OnEdited() { _editRevision++; _refreshItemPermissions?.Invoke(); _itemSemanticRefresh?.Invoke(); _status.Visible = false; _status.Text = "修改已加入草稿；请使用顶部保存写回。"; Edited?.Invoke(this, EventArgs.Empty); }
+    private void RefreshJobSeriesNameViews()
+    {
+        foreach (var refresh in _jobSeriesNameRefreshers.ToArray())
+        {
+            try { refresh(); }
+            catch (ObjectDisposedException) { }
+            catch (InvalidOperationException) when (IsDisposed || Disposing) { }
+        }
+    }
     private void PostResourceOptionUpdate(Action update)
     {
         lock (_resourceOptionUiGate)

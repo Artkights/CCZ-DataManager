@@ -61,7 +61,10 @@ public sealed partial class MainForm
         _grid.Visible = false;
         _engineFilterHost.Visible = true;
         _engineOnlyWithCalls.Visible = EngineSubpage == EnginePage.Effects;
-        _engineFilterHost.Height = EngineSubpage == EnginePage.Effects ? 60 : 32;
+        _engineItemBySelector.Visible = EngineSubpage == EnginePage.Items;
+        _engineShowEmptySelectors.Visible = EngineSubpage == EnginePage.Items;
+        if (_navigationSplit != null) _navigationSplit.SplitterDistance = EngineSubpage == EnginePage.Items ? 300 : 246;
+        _engineFilterHost.Height = EngineSubpage is EnginePage.Effects or EnginePage.Items ? 60 : 32;
         if (string.IsNullOrWhiteSpace(_workspace.RootPath))
         {
             _engineReport = null;
@@ -189,6 +192,7 @@ public sealed partial class MainForm
             return;
         }
         _engineItemAssignments.Visible = false;
+        _engineSelectorAssignments.Visible = false;
         _engineJobAssignments.Visible = false;
         _enginePersonAssignments.Visible = false;
         PopulateEngineEntityList();

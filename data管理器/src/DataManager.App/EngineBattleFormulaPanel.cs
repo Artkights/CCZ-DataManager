@@ -330,6 +330,8 @@ public sealed class EngineBattleFormulaPanel : UserControl
         ConfigureConstantHeaders(version);
 
         _binding = true;
+        _stepGrid.SuspendLayout();
+        _constantGrid.SuspendLayout();
         try
         {
             _stepGrid.Rows.Clear();
@@ -359,7 +361,7 @@ public sealed class EngineBattleFormulaPanel : UserControl
                 if (constant.Status == "不适用此基底") row.DefaultCellStyle.ForeColor = Color.Gray;
             }
         }
-        finally { _binding = false; }
+        finally { _constantGrid.ResumeLayout(); _stepGrid.ResumeLayout(); _binding = false; }
 
         ApplyPendingToGrid();
         if (_constantGrid.Rows.Count > 0)

@@ -125,11 +125,16 @@ public sealed class EngineConstantPanel : UserControl
                 _hint.Text = $"当前基底 {version}。常量应用到草稿后统一保存；质变与档位条目可打开对应设定。";
             var previousModule = _module.SelectedItem?.ToString();
             _binding = true;
-            _module.Items.Clear();
-            _module.Items.Add("全部模块");
-            _module.Items.AddRange(_values.Select(value => value.Definition.Module)
-                .Concat(DedicatedConstants.Select(value => value.Module)).Distinct().Order().Cast<object>().ToArray());
-            _module.SelectedItem = previousModule != null && _module.Items.Contains(previousModule) ? previousModule : "全部模块";
+            _module.BeginUpdate();
+            try
+            {
+                _module.Items.Clear();
+                _module.Items.Add("全部模块");
+                _module.Items.AddRange(_values.Select(value => value.Definition.Module)
+                    .Concat(DedicatedConstants.Select(value => value.Module)).Distinct().Order().Cast<object>().ToArray());
+                _module.SelectedItem = previousModule != null && _module.Items.Contains(previousModule) ? previousModule : "全部模块";
+            }
+            finally { _module.EndUpdate(); }
             _binding = false;
             PopulateGrid();
             RaiseStatus($"常量 {_values.Count} 项，当前基底可改 {_values.Count(value => value.SignatureMatches)} 项；选择一行修改。", false);
@@ -156,6 +161,7 @@ public sealed class EngineConstantPanel : UserControl
             (selectedModule is null or "全部模块" || module == selectedModule) &&
             (filter.Length == 0 || text.Contains(filter, StringComparison.OrdinalIgnoreCase));
         _binding = true;
+        _grid.SuspendLayout();
         try
         {
             _grid.Rows.Clear();
@@ -187,7 +193,7 @@ public sealed class EngineConstantPanel : UserControl
                 _grid.Rows[0].Selected = true;
             }
         }
-        finally { _binding = false; }
+        finally { _grid.ResumeLayout(); _binding = false; }
         if (selectedId != null) SelectDefinition(selectedId);
         BindSelection();
     }

@@ -205,7 +205,14 @@ public sealed class MainForm : Form
         var changes = _pages.SelectMany(page => page.BuildChanges()).ToArray();
         if (changes.Length == 0)
         {
-            MessageBox.Show(this, "没有待保存的修改。", "界面管理器");
+            var layoutPages = _pages.OfType<Pages.ScenePage>().Where(p => p.HasLayoutChanges).ToArray();
+            if (layoutPages.Length == 0)
+            {
+                MessageBox.Show(this, "没有待保存的修改。", "界面管理器");
+                return;
+            }
+            MessageBox.Show(this, "布局修改已保存到工具配置的 layout JSON（游戏内不生效）。", "已保存");
+            LoadWorkspace(_workspace.Root);
             return;
         }
 

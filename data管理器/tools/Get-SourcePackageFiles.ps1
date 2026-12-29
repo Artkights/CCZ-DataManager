@@ -1,4 +1,4 @@
-function Get-DataManagerSourceFiles {
+﻿function Get-DataManagerSourceFiles {
     param([Parameter(Mandatory)][string]$RepositoryRoot)
     $taskSourceRoot = [IO.Path]::GetFullPath($RepositoryRoot).TrimEnd('\')
     $taskTrees = @('data管理器/src', 'data管理器/config', 'data管理器/文档', 'data管理器/tools',
@@ -8,7 +8,7 @@ function Get-DataManagerSourceFiles {
         $taskDirectory = Join-Path $taskSourceRoot $taskTree
         if (!(Test-Path -LiteralPath $taskDirectory -PathType Container)) { throw "缺少源码目录：$taskDirectory" }
         foreach ($taskFile in Get-ChildItem -LiteralPath $taskDirectory -Recurse -File -Force) {
-            $taskRelative = [IO.Path]::GetRelativePath($taskSourceRoot, $taskFile.FullName).Replace('\', '/')
+            $taskRelative = $taskFile.FullName.Substring($taskSourceRoot.Length + 1).Replace('\', '/')
             if ($taskRelative.StartsWith('data管理器/src/src/', [StringComparison]::OrdinalIgnoreCase)) { continue }
             # ProfileRegistry still selects these embedded compatibility manifests.
             # They are build inputs rather than discarded configuration backups.
@@ -32,7 +32,7 @@ function Get-DataManagerSourceFiles {
     # These are research snapshots; compilation uses the generated config/C#.
     $taskLedgerPath = Join-Path $taskSourceRoot 'data管理器/config/engine-constants-knowledge-ledger.json'
     if (Test-Path -LiteralPath $taskLedgerPath -PathType Leaf) {
-        $taskLedger = Get-Content -LiteralPath $taskLedgerPath -Raw | ConvertFrom-Json
+        $taskLedger = Get-Content -LiteralPath $taskLedgerPath -Raw -Encoding UTF8 | ConvertFrom-Json
         $taskKnowledgeSources = @(@($taskLedger.records | ForEach-Object { $_.source }) +
             @($taskLedger.sources | ForEach-Object { $_.path }) | Sort-Object -Unique)
         foreach ($taskEvidence in $taskLedger.sources) {

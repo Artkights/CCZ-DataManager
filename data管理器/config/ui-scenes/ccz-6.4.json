@@ -157,6 +157,278 @@
           },
           "edit": "ReferenceOnly",
           "notes": "南山放马"
+        },
+        {
+          "key": "S01.artlabel.1",
+          "kind": "Icon",
+          "layer": "ctrl",
+          "source": {
+            "kind": "e5",
+            "file": "U_select.e5",
+            "index": 12
+          },
+          "crop": {
+            "x": 0,
+            "y": 0,
+            "cx": 176,
+            "cy": 44
+          },
+          "rect": {
+            "x": 648,
+            "y": 72,
+            "cx": 264,
+            "cy": 66
+          },
+          "space": "scene-device",
+          "rotationDeg": 0,
+          "flipX": false,
+          "flipY": false,
+          "scale": 1.0,
+          "fit": "stretch",
+          "opacity": 1.0,
+          "edit": "Editable",
+          "movable": true,
+          "moveOnly": true,
+          "notes": "U_select.e5#12 第 0 行（44px）；控件素材，位置写入 Ekd5 标签位置表",
+          "visible": true
+        },
+        {
+          "key": "S01.artlabel.2",
+          "kind": "Icon",
+          "layer": "ctrl",
+          "source": {
+            "kind": "e5",
+            "file": "U_select.e5",
+            "index": 12
+          },
+          "crop": {
+            "x": 0,
+            "y": 44,
+            "cx": 176,
+            "cy": 44
+          },
+          "rect": {
+            "x": 648,
+            "y": 168,
+            "cx": 264,
+            "cy": 66
+          },
+          "space": "scene-device",
+          "rotationDeg": 0,
+          "flipX": false,
+          "flipY": false,
+          "scale": 1.0,
+          "fit": "stretch",
+          "opacity": 1.0,
+          "edit": "Editable",
+          "movable": true,
+          "moveOnly": true,
+          "notes": "U_select.e5#12 第 1 行（44px）；控件素材，位置写入 Ekd5 标签位置表",
+          "visible": true
+        },
+        {
+          "key": "S01.artlabel.3",
+          "kind": "Icon",
+          "layer": "ctrl",
+          "source": {
+            "kind": "e5",
+            "file": "U_select.e5",
+            "index": 12
+          },
+          "crop": {
+            "x": 0,
+            "y": 88,
+            "cx": 176,
+            "cy": 44
+          },
+          "rect": {
+            "x": 648,
+            "y": 264,
+            "cx": 264,
+            "cy": 66
+          },
+          "space": "scene-device",
+          "rotationDeg": 0,
+          "flipX": false,
+          "flipY": false,
+          "scale": 1.0,
+          "fit": "stretch",
+          "opacity": 1.0,
+          "edit": "Editable",
+          "movable": true,
+          "moveOnly": true,
+          "notes": "U_select.e5#12 第 2 行（44px）；控件素材，位置写入 Ekd5 标签位置表",
+          "visible": true
+        },
+        {
+          "key": "S01.artlabel.4",
+          "kind": "Icon",
+          "layer": "ctrl",
+          "source": {
+            "kind": "e5",
+            "file": "U_select.e5",
+            "index": 12
+          },
+          "crop": {
+            "x": 0,
+            "y": 132,
+            "cx": 176,
+            "cy": 44
+          },
+          "rect": {
+            "x": 648,
+            "y": 360,
+            "cx": 264,
+            "cy": 66
+          },
+          "space": "scene-device",
+          "rotationDeg": 0,
+          "flipX": false,
+          "flipY": false,
+          "scale": 1.0,
+          "fit": "stretch",
+          "opacity": 1.0,
+          "edit": "Editable",
+          "movable": true,
+          "moveOnly": true,
+          "notes": "U_select.e5#12 第 3 行（44px）；控件素材，位置写入 Ekd5 标签位置表",
+          "visible": true
+        },
+        {
+          "key": "S01.artlabel.5",
+          "kind": "Icon",
+          "layer": "ctrl",
+          "source": {
+            "kind": "e5",
+            "file": "U_select.e5",
+            "index": 12
+          },
+          "crop": {
+            "x": 0,
+            "y": 176,
+            "cx": 176,
+            "cy": 44
+          },
+          "rect": {
+            "x": 648,
+            "y": 72,
+            "cx": 264,
+            "cy": 66
+          },
+          "space": "scene-device",
+          "rotationDeg": 0,
+          "flipX": false,
+          "flipY": false,
+          "scale": 1.0,
+          "fit": "stretch",
+          "opacity": 1.0,
+          "edit": "Editable",
+          "movable": true,
+          "moveOnly": true,
+          "notes": "U_select.e5#12 第 5 行（黑白版书法素材；实机取行 0-3，本行仅素材浏览/待验证）",
+          "visible": false
+        },
+        {
+          "key": "S01.artlabel.6",
+          "kind": "Icon",
+          "layer": "ctrl",
+          "source": {
+            "kind": "e5",
+            "file": "U_select.e5",
+            "index": 12
+          },
+          "crop": {
+            "x": 0,
+            "y": 220,
+            "cx": 176,
+            "cy": 44
+          },
+          "rect": {
+            "x": 648,
+            "y": 168,
+            "cx": 264,
+            "cy": 66
+          },
+          "space": "scene-device",
+          "rotationDeg": 0,
+          "flipX": false,
+          "flipY": false,
+          "scale": 1.0,
+          "fit": "stretch",
+          "opacity": 1.0,
+          "edit": "Editable",
+          "movable": true,
+          "moveOnly": true,
+          "notes": "U_select.e5#12 第 6 行（黑白版书法素材；实机取行 0-3，本行仅素材浏览/待验证）",
+          "visible": false
+        },
+        {
+          "key": "S01.artlabel.7",
+          "kind": "Icon",
+          "layer": "ctrl",
+          "source": {
+            "kind": "e5",
+            "file": "U_select.e5",
+            "index": 12
+          },
+          "crop": {
+            "x": 0,
+            "y": 264,
+            "cx": 176,
+            "cy": 44
+          },
+          "rect": {
+            "x": 648,
+            "y": 264,
+            "cx": 264,
+            "cy": 66
+          },
+          "space": "scene-device",
+          "rotationDeg": 0,
+          "flipX": false,
+          "flipY": false,
+          "scale": 1.0,
+          "fit": "stretch",
+          "opacity": 1.0,
+          "edit": "Editable",
+          "movable": true,
+          "moveOnly": true,
+          "notes": "U_select.e5#12 第 7 行（黑白版书法素材；实机取行 0-3，本行仅素材浏览/待验证）",
+          "visible": false
+        },
+        {
+          "key": "S01.artlabel.8",
+          "kind": "Icon",
+          "layer": "ctrl",
+          "source": {
+            "kind": "e5",
+            "file": "U_select.e5",
+            "index": 12
+          },
+          "crop": {
+            "x": 0,
+            "y": 308,
+            "cx": 176,
+            "cy": 44
+          },
+          "rect": {
+            "x": 648,
+            "y": 360,
+            "cx": 264,
+            "cy": 66
+          },
+          "space": "scene-device",
+          "rotationDeg": 0,
+          "flipX": false,
+          "flipY": false,
+          "scale": 1.0,
+          "fit": "stretch",
+          "opacity": 1.0,
+          "edit": "Editable",
+          "movable": true,
+          "moveOnly": true,
+          "notes": "U_select.e5#12 第 8 行（黑白版书法素材；实机取行 0-3，本行仅素材浏览/待验证）",
+          "visible": false
         }
       ],
       "clientWidth": 640,

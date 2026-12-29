@@ -16,6 +16,8 @@ public sealed class TerrainMapInfo
     public int DataOffset { get; init; }                 // 地形格首字节在 Hexzmap.e5 中的绝对偏移
     public byte PrefixW { get; init; }                   // = GridWidth * 3
     public byte PrefixH { get; init; }                   // = GridHeight * 3
+    public int BasePixelWidth { get; init; }
+    public int BasePixelHeight { get; init; }
     public string? ReadOnlyBaseMapPath { get; init; }    // Mxxx.JPG，只读
     public string? BaseMapWarning { get; init; }         // 底图规格不一致提示；null = 无
     public TerrainSlotState State { get; init; }

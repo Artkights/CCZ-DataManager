@@ -44,6 +44,7 @@ internal static class RsImageFileImport
             (append || !string.IsNullOrWhiteSpace(item.SourcePath))).ToArray();
         var archives = new Dictionary<string, E5Archive>(StringComparer.OrdinalIgnoreCase);
         var paths = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        byte[]? missingBack = null;
         string? contextError = null;
         try
         {
@@ -60,8 +61,26 @@ internal static class RsImageFileImport
                 if (isS && (archives.Values.Select(archive => archive.Entries.Count).Distinct().Count() != 1 ||
                             archives.Values.Any(archive => archive.Entries.Count < 240)))
                     throw new InvalidDataException("新增将领 S 要求 Unit_mov/atk/spc 三档图片数量一致且至少已有 240 个兵种固定槽。");
-                if (!isS && archives.Values.Single().Entries.Count % 2 != 0)
-                    throw new InvalidDataException("Pmapobj 正背条目数量不是偶数，不能成对追加 R 形象。");
+                if (!isS)
+                {
+                    var r = archives.Values.Single();
+                    var count = r.Entries.Count;
+                    if (request.ConfirmedOrphanFront.HasValue && request.ConfirmedOrphanFront != count)
+                        throw new InvalidDataException("R 档案条目已改变，请重新确认末尾编号。");
+                    if (count % 2 != 0)
+                    {
+                        if (request.ConfirmedOrphanFront != count)
+                            throw new InvalidDataException("Pmapobj 正背条目数量不是偶数，不能成对追加 R 形象。");
+                        var front = r.ReadDecoded(count);
+                        var kind = StorageKind(front);
+                        if (kind != "RAW8") ImageImportRasterNormalization.RequireNoUnknownTail(front);
+                        var spec = Specification("front");
+                        using var decoded = DecodePayload(front, kind, spec, request.Project, token);
+                        if (decoded.Size != spec.Size) throw new InvalidDataException("末尾 R 正面尺寸异常，不能补齐。");
+                        missingBack = front;
+                        warnings.Add($"R{count / 2:000} 缺少背面，用原正面副本补齐。");
+                    }
+                }
             }
         }
         catch (Exception ex) when (IsRowError(ex)) { contextError = ex.Message; }
@@ -90,7 +109,7 @@ internal static class RsImageFileImport
                 if (contextError != null) throw new InvalidDataException(contextError);
                 var targetPath = paths[role];
                 var archive = archives[targetPath];
-                var imageNumber = append ? archive.Entries.Count + Array.IndexOf(groups, assignment.Group) * (isS ? 1 : 2) +
+                var imageNumber = append ? archive.Entries.Count + (missingBack == null ? 0 : 1) + Array.IndexOf(groups, assignment.Group) * (isS ? 1 : 2) +
                     (isS || role == "front" ? 1 : 2) : ResolveTarget(assignment, isS, targetPath, spec);
                 if (!append && duplicateTargets.Contains(TargetKey(assignment)))
                     throw new InvalidDataException("同一目标动作重复分配了多个素材，请保留一项。");
@@ -99,7 +118,7 @@ internal static class RsImageFileImport
                     throw new InvalidDataException($"新增同一组的 {role} 必须恰好分配一张素材。");
                 // Explicit output choices inspect the same-action final template before appending.
                 // Null retains the historical API behaviour, including true-colour R appends.
-                var templateNumber = isS || role == "back" ? archive.Entries.Count : archive.Entries.Count - 1;
+                var templateNumber = missingBack != null || isS || role == "back" ? archive.Entries.Count : archive.Entries.Count - 1;
                 var original = !append ? archive.ReadDecoded(imageNumber) : request.OutputFormat.HasValue
                     ? templateNumber > 0 ? archive.ReadDecoded(templateNumber)
                         : throw new InvalidDataException("新增 R/S 缺少已确认的同动作编码模板。")
@@ -114,6 +133,7 @@ internal static class RsImageFileImport
                     if (!append) before = DecodePayload(original, originalFormat, spec, request.Project, token);
                 }
                 var notes = new List<string>();
+                if (missingBack != null) notes.Add(warnings[0]);
                 byte[] payload;
                 if (original != null && originalFormat == "RAW8" && (isS || request.OutputFormat.HasValue))
                 {
@@ -180,9 +200,14 @@ internal static class RsImageFileImport
         {
             token.ThrowIfCancellationRequested();
             var archive = archives[group.Key];
-            var bytes = append ? archive.Rebuild(appendDecoded: group.OrderBy(item => item.Assignment.Group)
-                .ThenBy(item => item.ImageNumber).Select(item => item.Payload).ToArray()) :
-                archive.Rebuild(replacementDecoded: group.ToDictionary(item => item.ImageNumber, item => item.Payload));
+            byte[] bytes;
+            if (append)
+            {
+                var payloads = group.OrderBy(item => item.ImageNumber).Select(item => item.Payload).ToList();
+                if (missingBack != null) payloads.Insert(0, missingBack);
+                bytes = archive.Rebuild(appendDecoded: payloads);
+            }
+            else bytes = archive.Rebuild(replacementDecoded: group.ToDictionary(item => item.ImageNumber, item => item.Payload));
             return new MutationFile(group.Key, bytes, append ? "从外部图片追加 R/S 原生动作条" : "从外部图片替换选中 R/S 动作条");
         }).ToArray();
         warnings.Add(request.OutputFormat.HasValue ?

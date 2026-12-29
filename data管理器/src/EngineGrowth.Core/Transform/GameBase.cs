@@ -77,11 +77,11 @@ public sealed class GameBase
                    ?? throw new InvalidDataException("Ekd5.exe 没有可执行节");
 
         bool packed = Exe.Sections.Any(section => section.Name.Contains("VProtect", StringComparison.OrdinalIgnoreCase))
-                      || code.VirtualSize > code.RawSize * 4;
+                      || code.VirtualSize > code.MappedSize * 4;
         if (packed)
         {
             ReadOnlyReason = "当前基底是加壳版本，文件内容无法安全读取。";
-            Diagnostics.Add($"保护壳：{code.Name} VSIZE=0x{code.VirtualSize:X} / RawSize=0x{code.RawSize:X}");
+            Diagnostics.Add($"保护壳：{code.Name} VSIZE=0x{code.VirtualSize:X} / RawSize=0x{code.MappedSize:X}");
             return;
         }
 
@@ -130,8 +130,7 @@ public sealed class GameBase
         EntryOriginal = Exe.ReadBytes(entry, 5);
         if (_patchedCave != 0)
         {
-            var memory = Exe.ReadBytes(_patchedCave, 8192);
-            var metadata = RuleCompiler.ReadMetadata(memory);
+            var metadata = ReadInstalledMetadata(_patchedCave);
             if (metadata == null || Exe.ReadBytes(_patchedCave, metadata.CaveLength).Length != metadata.CaveLength)
             {
                 ReadOnlyReason = "质变函数入口已被其他补丁占用，无法安全修改。";
@@ -174,6 +173,30 @@ public sealed class GameBase
     }
 
     private uint _patchedCave;
+    public bool HasRelocatedKey => KeyReadVa != 0 && KeyReadVa < TransformEntryVa;
+    public bool HasIncrementedMultiplier => Version is EngineVersion.V64 or EngineVersion.V65 &&
+        Exe.Match(0x420131, 0x42, 0x0F, 0xAF, 0xCA, 0x80, 0xFA, 0x0B);
+    public bool Has51Exemption => Exe.Match(TransformEntryVa + 21, 0x3C, 0x51, 0x74);
+    public bool HasExtended65Formula => Version == EngineVersion.V65 &&
+        Exe.Match(0x4200D8, 0x3C, 0x55, 0x75, 0x0A, 0x42, 0x0F, 0xAF, 0xCA) &&
+        Exe.Match(0x42012D, 0x3C, 0x1F, 0x75, 0xA7, 0x02, 0xCA);
+    public int Scale66 => Version == EngineVersion.V66 ? Exe.ReadByte(TransformEntryVa + 26) : 16;
+    public int Coverage66 => Version == EngineVersion.V66 ? Exe.ReadByte(TransformEntryVa + 98) : 18;
+    public bool SkipSpecialCoverage66 => Version == EngineVersion.V66 && Exe.Match(TransformEntryVa + 78, 0xEB, 0x1F);
+    public int Multiplier66 => Version == EngineVersion.V66 && Exe.Match(TransformEntryVa + 13, 0x3C)
+        ? Exe.ReadByte(TransformEntryVa + 14) : -1;
+
+    private RuleMetadata? ReadInstalledMetadata(uint target)
+    {
+        // Bound the search to the mapped executable section, including rules larger than 8 KiB.
+        var section = Exe.Sections.FirstOrDefault(s => s.IsExecutable && target >= s.VirtualAddress &&
+            target - s.VirtualAddress < s.MappedSize);
+        if (section == null) return null;
+        int available = (int)Math.Min(65536u, section.MappedSize - (target - section.VirtualAddress));
+        var metadata = RuleCompiler.ReadMetadata(Exe.ReadBytes(target, available));
+        return metadata != null && metadata.CaveLength <= section.MappedSize - (target - section.VirtualAddress)
+            ? metadata : null;
+    }
 
     private bool TryLocateTransform(out uint entry, out uint keyRead)
     {
@@ -183,7 +206,7 @@ public sealed class GameBase
         var code = Exe.Sections.First(section => section.IsExecutable);
         var bytes = Exe.Bytes;
         int start = checked((int)code.RawPointer);
-        int end = start + checked((int)code.RawSize) - 4;
+        int end = start + checked((int)code.MappedSize) - 4;
         ReadOnlySpan<byte> needle = [0x0F, 0xB6, 0x40, 0xFE];
         for (int offset = start; offset <= end; offset++)
         {
@@ -191,8 +214,13 @@ public sealed class GameBase
             uint candidateKey = code.VirtualAddress + (uint)(offset - start);
             if (candidateKey < 11) continue;
             uint candidateEntry = candidateKey - 9;
-            if (!Exe.Match(candidateEntry + 6, 0x0F, 0xB6, 0x08)) continue;
-            if (!Exe.Match(candidateEntry + 9, 0x0F, 0xB6, 0x40, 0xFE)) continue;
+            // 洗隋、项昏传在读取原值后短跳到入口前的扩展号保护分支。
+            if (candidateKey == 0x4200D2 &&
+                Exe.Match(candidateKey, 0x0F,0xB6,0x40,0xFE,0x3C,0x80,0x0F,0x83,0xA6,0,0,0,0xEB,0x29) &&
+                Exe.Match(0x420102, 0x0F,0xB6,0x08,0xEB,0xCB,0x90,0x90,0x3C,0x76) &&
+                Exe.Match(0x420184, 0x8B,0xC1,0x5D,0xC3))
+                candidateEntry = 0x4200FC;
+            else if (!Exe.Match(candidateEntry + 6, 0x0F, 0xB6, 0x08)) continue;
 
             if (Exe.Match(candidateEntry, 0x55, 0x8B, 0xEC, 0x0F, 0xB6, 0xD2))
             {
@@ -206,7 +234,7 @@ public sealed class GameBase
                 if (relBytes.Length != 4) continue;
                 uint target = candidateEntry + 5 + unchecked((uint)BitConverter.ToInt32(relBytes, 0));
                 if (!Exe.TryVaToOffset(target, out _)) continue;
-                var metadata = RuleCompiler.ReadMetadata(Exe.ReadBytes(target, 8192));
+                var metadata = ReadInstalledMetadata(target);
                 if (metadata == null ||
                     !metadata.Prologue.SequenceEqual(new byte[] { 0x55, 0x8B, 0xEC, 0x0F, 0xB6, 0xD2 }))
                     continue;
@@ -329,7 +357,7 @@ public sealed class GameBase
         {
             EngineVersion.V65 => [7, 10],
             EngineVersion.V64 => [12, 18],
-            EngineVersion.V66 => [16, 18],
+            EngineVersion.V66 => [Scale66, Coverage66],
             _ => []
         };
         if (expected.Length == 0) return;
@@ -344,7 +372,7 @@ public sealed class GameBase
         var targets = CollectBranchTargets(code);
         var bytes = Exe.Bytes;
         int start = checked((int)code.RawPointer);
-        int end = start + checked((int)code.RawSize);
+        int end = start + checked((int)code.MappedSize);
         CaveInfo? best = null;
         int index = start;
         while (index < end)
@@ -386,10 +414,10 @@ public sealed class GameBase
     private HashSet<uint> CollectBranchTargets(PeSection code)
     {
         var targets = new HashSet<uint>();
-        var reader = new ByteArrayCodeReader(Exe.Bytes, checked((int)code.RawPointer), checked((int)code.RawSize));
+        var reader = new ByteArrayCodeReader(Exe.Bytes, checked((int)code.RawPointer), checked((int)code.MappedSize));
         var decoder = Iced.Intel.Decoder.Create(32, reader, code.VirtualAddress, DecoderOptions.None);
         var instruction = new Instruction();
-        uint end = code.VirtualAddress + code.RawSize;
+        uint end = code.VirtualAddress + code.MappedSize;
         while (decoder.IP < end)
         {
             instruction = decoder.Decode();

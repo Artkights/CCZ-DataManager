@@ -193,10 +193,26 @@ public sealed class SearchableIdComboBox : ComboBox
         RefreshPreviewWindow();
     }
 
+    internal bool DeferLargeList { get; init; }
+    private bool _pendingList;
+
+    private void EnsureList()
+    {
+        if (_pendingList) RebuildItems(string.Empty, Text);
+    }
+
     public void SetOptions(IEnumerable<IdNameOption> options, bool preserveEditSelection = false)
     {
         var updated = options as IReadOnlyList<IdNameOption> ?? options.ToArray();
         if (_options.SequenceEqual(updated)) return;
+        if (DeferLargeList && updated.Count >= 100 && !Focused && !IsHandleCreated)
+        {
+            _options.Clear();
+            _options.AddRange(updated);
+            _optionsVersion++;
+            _pendingList = true;
+            return;
+        }
         if (DroppedDown) DroppedDown = false;
         var start = SelectionStart;
         var length = SelectionLength;
@@ -296,6 +312,7 @@ public sealed class SearchableIdComboBox : ComboBox
 
     protected override void OnEnter(EventArgs e)
     {
+        EnsureList();
         MarkUserInteraction();
         base.OnEnter(e);
     }
@@ -374,6 +391,7 @@ public sealed class SearchableIdComboBox : ComboBox
 
     protected override void OnDropDown(EventArgs e)
     {
+        EnsureList();
         // The selected display text is not a new search. Opening an already
         // selected value must expose all choices again.
         if (!MatchDisplayText && _options.Any(option => GetDisplayText(option).Equals(Text, StringComparison.Ordinal)))
@@ -463,36 +481,42 @@ public sealed class SearchableIdComboBox : ComboBox
         e.DrawFocusRectangle();
     }
 
+    // Some hosts pump events without installing a SynchronizationContext.
+    // Bind to the UI thread once. InvokeRequired can return false after HWND teardown.
+    [ThreadStatic] private static WindowsFormsSynchronizationContext? _pickerContext;
+
     private async void RequestThumbnail(int id)
     {
         if (_releaseCompleted || !_previewActive || !Visible || _previewLoader == null || TryGetThumbnail(id, out _) || !_loading.Add(id)) return;
+        var ui = _pickerContext ??= new WindowsFormsSynchronizationContext();
+        var owner = Environment.CurrentManagedThreadId;
         var cancellation = _previewCancellation;
         var version = _thumbnailVersions.GetValueOrDefault(id);
-        var loader = _previewLoader;
         Bitmap? bitmap = null;
-        try
-        {
-            bitmap = await loader(id, cancellation.Token);
-            if (cancellation.IsCancellationRequested || IsDisposed || Disposing || !_previewActive || !Visible ||
-                !ReferenceEquals(cancellation, _previewCancellation) || version != _thumbnailVersions.GetValueOrDefault(id)) return;
-            StoreThumbnail(id, bitmap);
-            bitmap = null;
-            RefreshPreviewWindow();
-        }
+        try { bitmap = await _previewLoader(id, cancellation.Token).ConfigureAwait(false); }
         catch (OperationCanceledException) { }
-        catch
+        catch { /* Cache a failed preview until its resource is refreshed. */ }
+
+        void Complete()
         {
-            if (!cancellation.IsCancellationRequested && !IsDisposed && !Disposing && _previewActive && Visible &&
-                ReferenceEquals(cancellation, _previewCancellation) && version == _thumbnailVersions.GetValueOrDefault(id))
+            try
             {
-                StoreThumbnail(id, null);
+                if (_releaseCompleted || !ReferenceEquals(cancellation, _previewCancellation) ||
+                    version != _thumbnailVersions.GetValueOrDefault(id)) return;
+                _loading.Remove(id);
+                if (cancellation.IsCancellationRequested || IsDisposed || Disposing || !_previewActive || !Visible) return;
+                StoreThumbnail(id, bitmap);
+                bitmap = null;
                 RefreshPreviewWindow();
             }
+            finally { bitmap?.Dispose(); }
         }
-        finally
+        if (Environment.CurrentManagedThreadId == owner) Complete();
+        else
         {
-            bitmap?.Dispose();
-            if (ReferenceEquals(cancellation, _previewCancellation) && version == _thumbnailVersions.GetValueOrDefault(id)) _loading.Remove(id);
+            try { ui.Post(_ => Complete(), null); }
+            catch (InvalidOperationException) { bitmap?.Dispose(); }
+            catch (System.ComponentModel.InvalidAsynchronousStateException) { bitmap?.Dispose(); }
         }
     }
 
@@ -513,11 +537,13 @@ public sealed class SearchableIdComboBox : ComboBox
         if (bitmap != null)
         {
             var bytes = (long)bitmap.Width * bitmap.Height * 4; _thumbnailBytes += bytes;
+            var ui = _pickerContext ??= new WindowsFormsSynchronizationContext();
+            var owner = Environment.CurrentManagedThreadId;
             _thumbnailLeases[id] = ImageResourceCoordinator.Shared.RegisterPixels(bytes, "picker-thumbnail", () =>
             {
                 void Reclaim() { if (_thumbnails.TryGetValue(id, out var live) && ReferenceEquals(live, bitmap)) { RemoveThumbnail(id); RefreshPreviewWindow(); } }
-                if (IsDisposed) return;
-                if (InvokeRequired) { try { BeginInvoke((Action)Reclaim); } catch (InvalidOperationException) { } } else Reclaim();
+                if (Environment.CurrentManagedThreadId == owner) Reclaim();
+                else ui.Post(_ => { if (!_releaseCompleted) Reclaim(); }, null);
             });
         }
         // A custom loader may return one oversized image. Keep that one usable,
@@ -587,6 +613,7 @@ public sealed class SearchableIdComboBox : ComboBox
 
     private void RebuildItems(string query, string? displayText = null)
     {
+        _pendingList = false;
         if (MatchDisplayText) _displayFilterText = query;
         var trimmed = query.Trim();
         var binding = (_optionsVersion, trimmed, RangePreviewMode, MatchDisplayText);

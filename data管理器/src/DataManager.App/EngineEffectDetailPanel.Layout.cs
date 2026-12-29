@@ -22,6 +22,7 @@ public sealed partial class EngineEffectDetailPanel
     private Label _callSectionLabel = new();
     private readonly TableLayoutPanel _textGrid = new();
     private readonly ComboBox _suffixCombo = new() { DropDownStyle = ComboBoxStyle.DropDownList };
+    private readonly ComboBox _itemSuffixCombo = new() { DropDownStyle = ComboBoxStyle.DropDownList };
     private readonly ByteTextEditor _nameEditor = new() { CompactBudget = true };
     private readonly TextBox _itemInfoLabel = new() { ReadOnly = true, Multiline = true, WordWrap = true, BorderStyle = BorderStyle.FixedSingle, ScrollBars = ScrollBars.Vertical, BackColor = Color.White };
     private readonly ByteTextEditor _descriptionEditor = new();
@@ -161,10 +162,11 @@ public sealed partial class EngineEffectDetailPanel
         var section = CreateSection("文本", out var content, out _);
         _textGrid.Dock = DockStyle.Fill;
         _textGrid.ColumnCount = 2;
-        _textGrid.RowCount = 4;
+        _textGrid.RowCount = 5;
         _textGrid.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 64));
         _textGrid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         _textGrid.RowStyles.Add(new RowStyle(SizeType.Absolute, 44));
+        _textGrid.RowStyles.Add(new RowStyle(SizeType.Absolute, 32));
         _textGrid.RowStyles.Add(new RowStyle(SizeType.Absolute, 32));
         _textGrid.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
         _textGrid.RowStyles.Add(new RowStyle(SizeType.Absolute, 52));
@@ -177,6 +179,9 @@ public sealed partial class EngineEffectDetailPanel
         _suffixCombo.Dock = DockStyle.Fill;
         _suffixCombo.MaximumSize = new Size(420, 0);
         _suffixCombo.Margin = new Padding(0, 1, 0, 1);
+        _itemSuffixCombo.Dock = DockStyle.Fill;
+        _itemSuffixCombo.MaximumSize = new Size(420, 0);
+        _itemSuffixCombo.Margin = new Padding(0, 1, 0, 1);
         _descriptionEditor.Dock = DockStyle.Fill;
         _descriptionEditor.ShowEncodingHint = false;
         _descriptionEditor.Editor.Multiline = true;
@@ -187,14 +192,16 @@ public sealed partial class EngineEffectDetailPanel
         _textGrid.Controls.Add(_nameEditor, 1, 0);
         _textGrid.Controls.Add(CreateFieldLabel("后缀"), 0, 1);
         _textGrid.Controls.Add(_suffixCombo, 1, 1);
-        _textGrid.Controls.Add(CreateFieldLabel("说明"), 0, 2);
-        _textGrid.Controls.Add(_descriptionEditor, 1, 2);
+        _textGrid.Controls.Add(CreateFieldLabel("宝物后缀"), 0, 2);
+        _textGrid.Controls.Add(_itemSuffixCombo, 1, 2);
+        _textGrid.Controls.Add(CreateFieldLabel("说明"), 0, 3);
+        _textGrid.Controls.Add(_descriptionEditor, 1, 3);
         _itemInfoLabel.Dock = DockStyle.Fill;
         _itemInfoLabel.TextAlign = HorizontalAlignment.Left;
         _itemInfoLabel.ForeColor = Color.DimGray;
         _itemInfoLabel.Margin = new Padding(0, 2, 0, 2);
-        _textGrid.Controls.Add(CreateFieldLabel("宝物特效"), 0, 3);
-        _textGrid.Controls.Add(_itemInfoLabel, 1, 3);
+        _textGrid.Controls.Add(CreateFieldLabel("宝物特效"), 0, 4);
+        _textGrid.Controls.Add(_itemInfoLabel, 1, 4);
         content.Controls.Add(_textGrid);
         return section;
     }
@@ -528,12 +535,16 @@ public sealed partial class EngineEffectDetailPanel
         var nameRow = Math.Max(36, fontHeight + 20);
         var suffixRow = Math.Max(30, fontHeight + 12);
         var descriptionRow = Math.Max(56, fontHeight * 3 + 12);
+        var itemInfoRow = Math.Max(52, fontHeight * 2 + 6);
         if (_textGrid.RowStyles.Count >= 2)
         {
             _textGrid.RowStyles[0].Height = nameRow;
             _textGrid.RowStyles[1].Height = suffixRow;
+            if (_textGrid.RowStyles.Count >= 4) _textGrid.RowStyles[3].Height = itemInfoRow;
         }
-        _textRow.Height = titleHeight + 16 + nameRow + suffixRow + descriptionRow;
+        // Include the fixed "宝物特效" row; otherwise the description row was squeezed below
+        // two font heights on 1280x720 / 150% DPI displays.
+        _textRow.Height = titleHeight + 16 + nameRow + suffixRow + descriptionRow + itemInfoRow;
         var callRowHeight = Math.Max(30, fontHeight + 12);
         _callRow.Height = titleHeight + 16 + 3 * callRowHeight;
         _referenceSummary.Height = Math.Max(52, fontHeight * 3);

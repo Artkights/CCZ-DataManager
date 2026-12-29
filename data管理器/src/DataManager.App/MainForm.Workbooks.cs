@@ -6,6 +6,7 @@ namespace DataManager.App;
 public sealed partial class MainForm
 {
     private bool _workbookBusy;
+    private enum PageTransferFormat { Cancel, Workbook, WideCsv, LegacyCsv }
 
     private async void ImportCsv()
     {
@@ -13,8 +14,26 @@ public sealed partial class MainForm
         if (!_businessEditor.Visible || _businessKind is not { } kind) { ImportLegacyCsv(); return; }
         if (!PreparePendingEdits() || !_businessEditor.Flush()) return;
         var format = ChoosePageTransferFormat(import: true);
-        if (format == DialogResult.Retry) { ImportLegacyCsv(); return; }
-        if (format != DialogResult.OK) return;
+        if (format == PageTransferFormat.LegacyCsv) { ImportLegacyCsv(); return; }
+        if (format == PageTransferFormat.WideCsv)
+        {
+            using var csvDialog = new OpenFileDialog
+            {
+                Filter = "单表 CSV (*.csv)|*.csv", Title = "导入当前业务页单表 CSV", CheckFileExists = true
+            };
+            if (csvDialog.ShowDialog(this) != DialogResult.OK) return;
+            try
+            {
+                var result = new PageWideCsvService(_workspace).Import(kind, csvDialog.FileName);
+                RefreshSavedNames(); RefreshBusinessSelection(); RefreshDirtyState();
+                SetStatus(result.ChangedCells == 0
+                    ? "单表 CSV 与当前草稿相同，没有需要导入的字段。"
+                    : $"已从单表 CSV 导入 {result.Tables.Count} 张物理表、{result.ChangedCells} 个字段进入一条可撤销草稿。");
+            }
+            catch (Exception ex) { MessageBox.Show(this, ex.Message, "单表 CSV 导入失败", MessageBoxButtons.OK, MessageBoxIcon.Error); }
+            return;
+        }
+        if (format != PageTransferFormat.Workbook) return;
         using var dialog = new OpenFileDialog { Filter = "业务页工作簿 (*.xlsx)|*.xlsx", Title = "导入当前业务页工作簿", CheckFileExists = true };
         if (dialog.ShowDialog(this) != DialogResult.OK) return;
         try
@@ -37,8 +56,25 @@ public sealed partial class MainForm
         if (!_businessEditor.Visible || _businessKind is not { } kind) { ExportLegacyCsv(); return; }
         if (!PreparePendingEdits() || !_businessEditor.Flush()) return;
         var format = ChoosePageTransferFormat(import: false);
-        if (format == DialogResult.Retry) { ExportLegacyCsv(); return; }
-        if (format != DialogResult.OK) return;
+        if (format == PageTransferFormat.LegacyCsv) { ExportLegacyCsv(); return; }
+        if (format == PageTransferFormat.WideCsv)
+        {
+            using var csvDialog = new SaveFileDialog
+            {
+                Filter = "单表 CSV (*.csv)|*.csv", DefaultExt = "csv", AddExtension = true,
+                FileName = PageWideTableService.GetPageDisplayName(kind) + ".csv",
+                Title = "导出当前业务页单表 CSV"
+            };
+            if (csvDialog.ShowDialog(this) != DialogResult.OK) return;
+            try
+            {
+                var result = new PageWideCsvService(_workspace).Export(kind, csvDialog.FileName);
+                SetStatus($"当前业务页已导出为单表 CSV：{result.RowCount} 行 × {result.ColumnCount} 列。");
+            }
+            catch (Exception ex) { MessageBox.Show(this, ex.Message, "单表 CSV 导出失败", MessageBoxButtons.OK, MessageBoxIcon.Error); }
+            return;
+        }
+        if (format != PageTransferFormat.Workbook) return;
         using var dialog = new SaveFileDialog
         {
             Filter = "业务页工作簿 (*.xlsx)|*.xlsx", DefaultExt = "xlsx", AddExtension = true,
@@ -55,22 +91,37 @@ public sealed partial class MainForm
         catch (Exception ex) { MessageBox.Show(this, ex.Message, "工作簿导出失败", MessageBoxButtons.OK, MessageBoxIcon.Error); }
     }
 
-    private DialogResult ChoosePageTransferFormat(bool import)
+    private PageTransferFormat ChoosePageTransferFormat(bool import)
     {
         using var chooser = new Form
         {
             Text = import ? "导入格式" : "导出格式", StartPosition = FormStartPosition.CenterParent,
-            FormBorderStyle = FormBorderStyle.FixedDialog, ClientSize = new Size(420, 160),
+            FormBorderStyle = FormBorderStyle.FixedDialog, ClientSize = new Size(460, 204),
             MaximizeBox = false, MinimizeBox = false, ShowInTaskbar = false, AutoScaleMode = AutoScaleMode.Dpi
         };
-        var layout = new TableLayoutPanel { Dock = DockStyle.Fill, Padding = new Padding(16), RowCount = 3, ColumnCount = 1 };
-        layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 32)); layout.RowStyles.Add(new RowStyle(SizeType.Percent, 50)); layout.RowStyles.Add(new RowStyle(SizeType.Percent, 50));
-        layout.Controls.Add(new Label { Text = "一个业务页使用一个工作簿，子页对应工作表。", Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleLeft }, 0, 0);
-        var workbook = new Button { Text = "Excel 工作簿 (.xlsx)", DialogResult = DialogResult.OK, Dock = DockStyle.Fill, Margin = new Padding(0, 2, 0, 4) };
-        var legacy = new Button { Text = "兼容旧 CSV 目录", DialogResult = DialogResult.Retry, Dock = DockStyle.Fill, Margin = new Padding(0, 2, 0, 0) };
-        layout.Controls.Add(workbook, 0, 1); layout.Controls.Add(legacy, 0, 2); chooser.Controls.Add(layout);
-        chooser.AcceptButton = workbook;
-        return chooser.ShowDialog(this);
+        var layout = new TableLayoutPanel { Dock = DockStyle.Fill, Padding = new Padding(16), RowCount = 4, ColumnCount = 1 };
+        layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 40));
+        layout.RowStyles.Add(new RowStyle(SizeType.Percent, 33));
+        layout.RowStyles.Add(new RowStyle(SizeType.Percent, 33));
+        layout.RowStyles.Add(new RowStyle(SizeType.Percent, 34));
+        layout.Controls.Add(new Label
+        {
+            Text = "单表 CSV 将一个业务页的全部字段合并为一个宽表，便于直接查找替换；旧 CSV 目录仅用于兼容历史文件。",
+            Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleLeft
+        }, 0, 0);
+        var wide = new Button { Text = "单表 CSV（整页合并）", DialogResult = DialogResult.Yes, Dock = DockStyle.Fill, Margin = new Padding(0, 2, 0, 4) };
+        var workbook = new Button { Text = "Excel 工作簿（多工作表）", DialogResult = DialogResult.OK, Dock = DockStyle.Fill, Margin = new Padding(0, 2, 0, 4) };
+        var legacy = new Button { Text = "兼容旧 CSV 目录（每物理表一个文件）", DialogResult = DialogResult.Retry, Dock = DockStyle.Fill, Margin = new Padding(0, 2, 0, 0) };
+        layout.Controls.Add(wide, 0, 1); layout.Controls.Add(workbook, 0, 2); layout.Controls.Add(legacy, 0, 3);
+        chooser.Controls.Add(layout);
+        chooser.AcceptButton = wide;
+        return chooser.ShowDialog(this) switch
+        {
+            DialogResult.Yes => PageTransferFormat.WideCsv,
+            DialogResult.OK => PageTransferFormat.Workbook,
+            DialogResult.Retry => PageTransferFormat.LegacyCsv,
+            _ => PageTransferFormat.Cancel
+        };
     }
 
     private async Task<T> RunWorkbookIo<T>(Func<T> operation, string status)

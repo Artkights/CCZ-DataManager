@@ -15,6 +15,84 @@ internal static class ImageWritebackIntegrationTests
 {
     private const BindingFlags Members = BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic;
 
+    public static void CheckOrphan(string source, bool crud = false)
+    {
+        var root = TestSupport.CreateCoreCopy(source, false);
+        try
+        {
+            var path = Path.Combine(root, "Pmapobj.e5");
+            File.Copy(Path.Combine(source, "Pmapobj.e5"), path);
+            var hash = HashService.Sha256(path);
+            var archive = E5Archive.OpenFresh(path);
+            var n = archive.Entries.Count;
+            var count = n + 2 + n % 2;
+            TestSupport.Assert(crud || n % 2 == 1, "本回归需要奇数条目样本");
+            var profile = new ProjectProfileService().Detect(root);
+            var resource = new ImageCatalogService().BuildCatalog(profile).Single(r => r.Kind == ResourceKind.RComposite);
+            var png = Path.Combine(root, "test.png");
+            using (var image = new Bitmap(48, 1280))
+            {
+                using (var g = Graphics.FromImage(image)) g.Clear(Color.Teal);
+                image.Save(png, System.Drawing.Imaging.ImageFormat.Png);
+            }
+            var request = new ImageImportRequest(profile, resource, ImageImportOperation.Append,
+                [new(null, "front", png), new(null, "back", png)], ImageImportOutputFormat.Bmp);
+            var importer = new ImageImportPreparationService();
+            if (n % 2 == 1) foreach (int? wrong in new int?[] { null, n - 2 })
+            {
+                using var blocked = importer.PrepareAsync(request with { ConfirmedOrphanFront = wrong }).GetAwaiter().GetResult();
+                TestSupport.Assert(!blocked.CanCommit, "未经确认或编号过期仍允许补图");
+            }
+            using var ready = importer.PrepareAsync(request with { ConfirmedOrphanFront = n % 2 == 1 ? n : null }).GetAwaiter().GetResult();
+            TestSupport.Assert(ready.CanCommit && HashService.Sha256(path) == hash, string.Join("；", ready.Rows.Select(row => row.Error)));
+            var result = ProjectImageHistory.Commit(profile, ready.Plan!);
+            TestSupport.Assert(result.Success, string.Join("；", result.Diagnostics));
+            var after = E5Archive.OpenFresh(path);
+            TestSupport.Assert(after.Entries.Count == count && (n % 2 == 0 || after.ReadDecoded(n+1).AsSpan().SequenceEqual(archive.ReadDecoded(n))),
+                "末尾补图或新增数量不正确");
+            for (int i = 1; i <= n; i++)
+                TestSupport.Assert(after.ReadStored(i).AsSpan().SequenceEqual(archive.ReadStored(i)), $"旧图 {i} 发生变化");
+            if (crud)
+            {
+                LogicalImageAsset Last()
+                {
+                    var catalog = new ImageCatalogService();
+                    return catalog.ReadAssets(profile, catalog.BuildCatalog(profile).Single(r => r.Kind == ResourceKind.RComposite))[^1];
+                }
+                var front = after.ReadDecoded(count - 1);
+                var back = after.ReadDecoded(count);
+                var appendedHash = HashService.Sha256(path);
+                var second = Path.Combine(root, "new.png");
+                using (var image = new Bitmap(48, 1280))
+                {
+                    using (var g = Graphics.FromImage(image)) g.Clear(Color.Red);
+                    image.Save(second, System.Drawing.Imaging.ImageFormat.Png);
+                }
+                var replace = new ImageImportRequest(profile, resource, ImageImportOperation.Replace,
+                    [new(Last(), "front", second)], ImageImportOutputFormat.Bmp);
+                using var prep = importer.PrepareAsync(replace).GetAwaiter().GetResult();
+                TestSupport.Assert(prep.CanCommit, string.Join("；", prep.Rows.Select(row => row.Error)));
+                var changed = ProjectImageHistory.Commit(profile, prep.Plan!);
+                TestSupport.Assert(changed.Success, string.Join("；", changed.Diagnostics));
+                var current = E5Archive.OpenFresh(path);
+                TestSupport.Assert(!current.ReadDecoded(count - 1).AsSpan().SequenceEqual(front)
+                    && current.ReadDecoded(count).AsSpan().SequenceEqual(back), "替换前图或保留后图失败");
+                var changedHash = HashService.Sha256(path);
+                var deletion = new ImageMutationService(ProjectImageHistory.Create(profile)).PlanDelete(profile, [Last()]);
+                var removed = ProjectImageHistory.Commit(profile, deletion with { RequiresRiskConfirmation = false });
+                TestSupport.Assert(removed.Success && E5Archive.OpenFresh(path).Entries.Count == count - 2, "删除失败");
+                var history = new ResourceHistoryAdapter();
+                TestSupport.Assert(history.Undo(root, removed.HistoryId!).Success && HashService.Sha256(path) == changedHash, "撤销删除失败");
+                TestSupport.Assert(history.Undo(root, changed.HistoryId!).Success && HashService.Sha256(path) == appendedHash, "撤销替换失败");
+                Console.WriteLine("R_CRUD_OK");
+            }
+            TestSupport.Assert(new ResourceHistoryAdapter().Undo(root, result.HistoryId!).Success && HashService.Sha256(path) == hash,
+                "撤回后未恢复原档案");
+            Console.WriteLine($"R_ORPHAN_OK {n} -> {count} -> {n}");
+        }
+        finally { Directory.Delete(root, true); }
+    }
+
     public static void Run(string repository)
     {
         var source = Path.Combine(repository, "基底", "加强版6.5未加密版");
@@ -46,6 +124,23 @@ internal static class ImageWritebackIntegrationTests
             var panel = Descendants(form).OfType<IntegratedResourcePanel>().Single();
             panel.ShowCategory("R"); Wait(panel);
             var page = CurrentPage(panel);
+            TestSupport.Assert(panel.ExecuteShortcut(Keys.Control | Keys.F) && panel.SearchFocused, "搜索未聚焦");
+            var search = Descendants(panel).OfType<TextBox>().Single(t => t.Focused);
+            search.Text = "0";
+            TestSupport.Assert(!panel.ExecuteShortcut(Keys.Delete) && !panel.ExecuteShortcut(Keys.Space)
+                && !panel.ExecuteShortcut(Keys.Control | Keys.A), "搜索输入被图库截获");
+            TestSupport.Assert(panel.ExecuteShortcut(Keys.Escape) && search.TextLength == 0, "搜索未清空");
+            panel.ExecuteShortcut(Keys.Enter);
+            Wait(panel);
+            TestSupport.Assert(!panel.SearchFocused && panel.ExecuteShortcut(Keys.Control | Keys.Shift | Keys.A), "图库未恢复焦点");
+            var gallery = Descendants(page).OfType<VirtualImageGallery>().Single();
+            var card = gallery.RealizedControls.First();
+            var thumbnail = Descendants(card).OfType<PictureBox>().First();
+            typeof(Control).GetMethod("OnMouseDoubleClick", BindingFlags.Instance | BindingFlags.NonPublic)!
+                .Invoke(thumbnail, [new MouseEventArgs(MouseButtons.Left, 2, 2, 2, 0)]);
+            TestSupport.Assert(gallery.SelectedItems.Count == 1 && gallery.SelectedItems[0] == card.Tag as LogicalImageAsset, "双击未单选目标图");
+            panel.ExecuteShortcut(Keys.Control | Keys.Shift | Keys.A);
+            TestSupport.Assert(gallery.SelectedItems.Count == 0, "取消全选失败");
             Select(page, 0);
             var rPath = Path.Combine(root, "Pmapobj.e5");
             var rBefore = File.ReadAllBytes(rPath);

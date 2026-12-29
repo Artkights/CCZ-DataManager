@@ -38,6 +38,45 @@ internal static class ItemSemanticEditingTests
         Console.WriteLine("ITEM_SEMANTIC_EDITING_TESTS_OK");
     }
 
+    public static void RunLevelUi(string source)
+    {
+        var copy = TestSupport.CreateCoreCopy(source, false);
+        try
+        {
+            var star = Path.Combine(copy, "Star.e5");
+            var bytes = File.ReadAllBytes(star);
+            foreach (int id in new[]{110,147})
+            {
+                int start = (id-104)*25;
+                bytes[start+17] = 128; bytes[start+18] = 2;
+                bytes[start+21] = 5; bytes[start+22] = id == 110 ? (byte)10 : (byte)0;
+            }
+            File.WriteAllBytes(star, bytes);
+            var ws = new ProjectWorkspace(); ws.Open(copy);
+            var doc = ws.GetDocument("items-high");
+            using var host = Host();
+            using var panel = new BusinessEditorPanel(ws);
+            host.Controls.Add(panel); host.Show();
+            foreach (int id in new[]{147,110,147,110})
+            {
+                Bind(panel,id);
+                TestSupport.Assert(Number(Details(panel),"特殊效果值").Value == (id == 110 ? 10 : 5), "辅助值控件切换未刷新");
+            }
+            SetNumber(panel,Details(panel),7,"特殊效果值");
+            SaveOnly(ws,CoreBytes(copy),doc,RowIndex(doc,110),new Dictionary<int,byte>{{22,7}});
+            Bind(panel,147);
+            SetNumber(panel,Details(panel),6,"特殊效果值");
+            SaveOnly(ws,CoreBytes(copy),doc,RowIndex(doc,147),new Dictionary<int,byte>{{21,6}});
+            Bind(panel,110);
+            SetNumber(panel,Details(panel),0,"特殊效果值");
+            SaveOnly(ws,CoreBytes(copy),doc,RowIndex(doc,110),new Dictionary<int,byte>{{21,0},{22,0}});
+            Bind(panel,110);
+            TestSupport.Assert(Number(Details(panel),"特殊效果值").Value == 0,"辅助值清零失败");
+            Console.WriteLine("ACCESSORY_UI_OK");
+        }
+        finally { Directory.Delete(copy,true); }
+    }
+
     private static void RunRealAccessories(string source, string evidenceDirectory)
     {
         var copy = TestSupport.CreateCoreCopy(source, restoreKnown65Snapshot: false);

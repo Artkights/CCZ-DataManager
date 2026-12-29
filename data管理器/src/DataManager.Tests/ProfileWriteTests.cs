@@ -5,6 +5,33 @@ namespace DataManager.Tests;
 
 internal static class ProfileWriteTests
 {
+    public static void CheckItemRoundTrip(string source)
+    {
+        var root = TestSupport.CreateCoreCopy(source, false);
+        try
+        {
+            var workspace = new ProjectWorkspace();
+            workspace.Open(root);
+            var items = workspace.GetDocument("items-low");
+            var path = items.FilePath;
+            var start = checked((int)items.Definition.DataOffset);
+            var before = File.ReadAllBytes(path);
+            items.Data.Rows[0]["名称"] = "DM1229";
+            var saved = workspace.Save();
+            TestSupport.Assert(saved.Saved, "物品名称保存失败");
+            var after = File.ReadAllBytes(path);
+            TestSupport.Assert(before.Length == after.Length && !before.SequenceEqual(after) &&
+                Differences(before, after).All(i => i >= start && i < start + 17), "物品名越界写入");
+            var reopened = new ProjectWorkspace();
+            reopened.Open(root);
+            TestSupport.Assert((string)reopened.GetDocument("items-low").Data.Rows[0]["名称"] == "DM1229", "重开后名称不一致");
+            TestSupport.Assert(reopened.UndoSaved().Success && File.ReadAllBytes(path).SequenceEqual(before), "物品撤回不一致");
+            TestSupport.Assert(reopened.RedoSaved().Success && File.ReadAllBytes(path).SequenceEqual(after), "物品重做不一致");
+            Console.WriteLine($"ITEM_ROUNDTRIP_OK {workspace.ActiveProfile.ProfileId} save/open/undo/redo");
+        }
+        finally { Directory.Delete(root, true); }
+    }
+
     public static void Run(string basePath)
     {
         RunLegacyItemWrite(basePath);

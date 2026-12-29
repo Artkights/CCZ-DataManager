@@ -17,9 +17,9 @@ internal static class GrowthBundleVerification
             SynchronizationContext.SetSynchronizationContext(new WindowsFormsSynchronizationContext());
             form.Show(); form.LoadProjectForSmokeTest(root);
             form.SelectModuleForSmokeTest("__engine");
-            form.EngineSubTabsForSmokeTest.SelectedIndex = 3; Pump();
+            form.EngineSubTabsForSmokeTest.SelectedTab = form.EngineSubTabsForSmokeTest.TabPages.Cast<TabPage>().Single(p => p.Text == "质变设定"); Pump();
             if (!form.EngineSubTabsForSmokeTest.TabPages.Cast<TabPage>().Select(page => page.Text)
-                .SequenceEqual(new[] { "特效管理", "宝物特效", "兵种特效", "质变设定", "常量" }))
+                .SequenceEqual(new[] { "特效管理", "宝物特效", "兵种特效", "个人特效", "质变设定", "常量" }))
                 throw new InvalidDataException("发布程序的引擎子页顺序错误。");
             var draft = form.GrowthForSmokeTest;
             if (!draft.CanEditRules || !draft.CanEditTiers || draft.Slots.Count == 0)
@@ -28,7 +28,7 @@ internal static class GrowthBundleVerification
             foreach (var size in new[] { new Size(1100, 650), new Size(1280, 720), new Size(1920, 1080) })
             {
                 form.Size = size;
-                form.SelectModuleForSmokeTest("__engine"); form.EngineSubTabsForSmokeTest.SelectedIndex = 3; Pump();
+                form.SelectModuleForSmokeTest("__engine"); form.EngineSubTabsForSmokeTest.SelectedTab = form.EngineSubTabsForSmokeTest.TabPages.Cast<TabPage>().Single(p => p.Text == "质变设定"); Pump();
                 var transform = form.TransformForSmokeTest;
                 if (!transform.Visible || transform.RulesForSmokeTest.Columns.Count != 2 ||
                     transform.PreviewForSmokeTest.Columns.Count != 2 ||
@@ -41,7 +41,7 @@ internal static class GrowthBundleVerification
                     throw new InvalidDataException("发布程序的全局三列档位没有绑定。");
                 Capture("档位", tier, size);
             }
-            form.SelectModuleForSmokeTest("__engine"); form.EngineSubTabsForSmokeTest.SelectedIndex = 4; Pump();
+            form.SelectModuleForSmokeTest("__engine"); form.EngineSubTabsForSmokeTest.SelectedTab = form.EngineSubTabsForSmokeTest.TabPages.Cast<TabPage>().Single(p => p.Text == "常量"); Pump();
             if (!form.ConstantsForSmokeTest.Visible || form.ConstantsForSmokeTest.GridForSmokeTest.Rows.Count != Core.Scanner.EngineConstantService.Definitions.Count + 5)
                 throw new InvalidDataException("发布程序的常量及专用设定条目不完整。");
             if (form.WorkspaceForSmokeTest.IsDirty) throw new InvalidDataException("发布程序的只读整合验收产生了草稿。");

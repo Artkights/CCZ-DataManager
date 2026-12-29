@@ -63,6 +63,7 @@ public sealed class TerrainCatalog
                 DataOffset = checked(entry.FileOffset + HexSegmentCodec.PrefixSize),
                 PrefixW = gw is > 0 and <= 85 ? (byte)(gw * 3) : (byte)0,
                 PrefixH = gh is > 0 and <= 85 ? (byte)(gh * 3) : (byte)0,
+                BasePixelWidth = baseMap.W, BasePixelHeight = baseMap.H,
                 ReadOnlyBaseMapPath = hasBase ? baseMap.Path : null,
                 BaseMapWarning = warning,
                 State = state,
@@ -109,6 +110,7 @@ public sealed class TerrainCatalog
                 MapId = $"M{id:000}", LogicalId = id, DirectoryIndex = id,
                 GridWidth = 0, GridHeight = 0, SegmentLength = 0, DecodedLength = 0,
                 FileOffset = 0, DataOffset = 0,
+                BasePixelWidth = baseMap.W, BasePixelHeight = baseMap.H,
                 ReadOnlyBaseMapPath = hasBase ? baseMap.Path : null,
                 State = TerrainSlotState.MissingTerrainBlock,
             });

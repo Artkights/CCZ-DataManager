@@ -305,6 +305,8 @@ public sealed class ImageGridPage : UserControl
             LoadSelectedResource(preserveState: true);
     }
 
+    public void FocusGallery() => _gallery.Focus();
+
     public bool ExecuteShortcut(Keys keys)
     {
         if (keys == (Keys.Control | Keys.N) && ButtonEnabled("add")) { AddImages(); return true; }
@@ -319,6 +321,7 @@ public sealed class ImageGridPage : UserControl
         if (keys == Keys.F2 && ButtonEnabled("rename")) { BatchRename(); return true; }
         if (keys == Keys.F1 && Has(ImagePageCapabilities.Documentation)) { OpenDocumentation(); return true; }
         if (keys == (Keys.Control | Keys.A)) { SetAllSelected(true); return true; }
+        if (keys == (Keys.Control | Keys.Shift | Keys.A)) { SetAllSelected(false); return true; }
         if (keys == Keys.F5)
         {
             if (Has(ImagePageCapabilities.SceneTerrainEdit) && SelectedResources().Any(resource =>
@@ -348,6 +351,7 @@ public sealed class ImageGridPage : UserControl
                      ("play", "播放动作", Play, ImagePageCapabilities.Play),
                      ("frames", "全部帧数", ShowAllFrames, ImagePageCapabilities.AllFrames),
                      ("pixel", "像素编辑", PixelEdit, ImagePageCapabilities.PixelEdit),
+                     ("portrait-frame", "套头像框", ApplyPortraitFrames, ImagePageCapabilities.PortraitFrame),
                      ("terrain", "地形编辑", EditSceneTerrain, ImagePageCapabilities.SceneTerrainEdit),
                      ("atlas-export", "导出参考图", ExportAtlas, ImagePageCapabilities.ReferenceAtlas),
                      ("atlas-import", "导入参考图", ImportAtlas, ImagePageCapabilities.ReferenceAtlas),
@@ -550,7 +554,7 @@ public sealed class ImageGridPage : UserControl
             cardCancellation.Dispose();
         };
         var check = new CheckBox { Text = asset.DisplayName, Dock = DockStyle.Top, Height = 30, Tag = "selector", Padding = new Padding(5, 0, 0, 0) };
-        _paletteTip.SetToolTip(check, asset.Status + _sSearch.DescribeReferences(asset) + "；勾选用于批量操作，点击缩略图设为当前项");
+        _paletteTip.SetToolTip(check, asset.Status + _sSearch.DescribeReferences(asset) + "；单击预览，双击只选此图，勾选可批量操作，Ctrl+Shift+A 取消全选");
         card.Controls.Add(check);
         card.Click += (_, _) => ActivatePreview(asset);
         if (_assetFailures.TryGetValue(asset.StablePhysicalId, out var failure))
@@ -580,7 +584,13 @@ public sealed class ImageGridPage : UserControl
                 if (_thumbnailLeases.Remove(box, out var lease)) lease.Dispose();
             };
             viewport.SizeChanged += (_, _) => ArrangePreview(box);
-            _paletteTip.SetToolTip(box, descriptor.Action switch { "small" => "小图", "large" => "大图", _ => descriptor.Action });
+            var caption = descriptor.Action switch { "small" => "小图", "large" => "大图", _ => descriptor.Action };
+            _paletteTip.SetToolTip(box, caption + " · 单击预览，双击只选此图，Ctrl+Shift+A 取消全选");
+            box.MouseDoubleClick += (_, e) =>
+            {
+                if (e.Button == MouseButtons.Left && _gallery.Enabled && !box.IsDisposed)
+                    _gallery.SelectItem(asset.StablePhysicalId);
+            };
             previewPanel.Controls.Add(viewport, index, 0);
             box.Click += (_, _) => ActivatePreview(asset);
             viewport.Click += (_, _) => ActivatePreview(asset);
@@ -753,7 +763,22 @@ public sealed class ImageGridPage : UserControl
         {
             if (ImageImportPreparationService.Supports(resource))
             {
-                using var import = new ImageImportDialog(_project, resource, ImageImportOperation.Append, preparation: FileImports);
+                int? orphan = null;
+                if (resource.Kind == ResourceKind.RComposite)
+                {
+                    var count = E5Archive.Open(resource.Paths.Single()).Entries.Count;
+                    if (count % 2 != 0)
+                    {
+                        if (MessageBox.Show(this,
+                            $"R{count / 2:000} 只有正面。是否复制该正面作为临时背面，再从 R{count / 2 + 1:000} 开始新增？" +
+                            "\n原编号不变，补图和新增随最后确认一起写入，可一起撤回。取消导入不会改动文件。",
+                            "补齐末尾 R 形象", MessageBoxButtons.YesNo, MessageBoxIcon.Warning,
+                            MessageBoxDefaultButton.Button2) != DialogResult.Yes) return;
+                        orphan = count;
+                    }
+                }
+                using var import = new ImageImportDialog(_project, resource, ImageImportOperation.Append, preparation: FileImports)
+                    { ConfirmedOrphanFront = orphan };
                 if (import.ShowDialog(this) == DialogResult.OK && import.ResultPlan is { } prepared)
                     CommitVerified(prepared);
                 return;
@@ -1194,6 +1219,28 @@ public sealed class ImageGridPage : UserControl
             _terrainOpening = false;
             if (!IsDisposed) UpdateWriteConstraints();
         }
+    }
+
+    private void ApplyPortraitFrames()
+    {
+        if (_project == null) return;
+        if (SelectedResource() is not { Kind: ResourceKind.FaceComposite } resource)
+        {
+            ShowError(new InvalidOperationException("套头像框只适用于 Face/Tou 人物头像资源。"));
+            return;
+        }
+        var selected = SelectedAssets();
+        if (selected.Count == 0) { ShowSelectionRequired(); return; }
+        if (!EnsureWritable(selected)) return;
+        var sourceSnapshot = CaptureSources(resource.Paths);
+        if (sourceSnapshot == null) return;
+        try
+        {
+            using var dialog = new PortraitFrameDialog(_project, resource, selected);
+            if (dialog.ShowDialog(this) != DialogResult.OK || dialog.ResultPlan is not { } plan) return;
+            Commit(sourceSnapshot.Complete(plan));
+        }
+        catch (Exception ex) { ShowError(ex); }
     }
 
     private void PixelEdit()
@@ -1927,7 +1974,7 @@ public sealed class ImageGridPage : UserControl
 
     private void SetWriteEnabled(bool enabled)
     {
-        foreach (var key in new[] { "add", "delete", "replace", "map-pair", "pixel", "terrain", "atlas-import", "rename" })
+        foreach (var key in new[] { "add", "delete", "replace", "map-pair", "pixel", "portrait-frame", "terrain", "atlas-import", "rename" })
             if (_buttons.TryGetValue(key, out var button)) button.Enabled = enabled;
     }
 
@@ -1942,6 +1989,11 @@ public sealed class ImageGridPage : UserControl
         if (_buttons.TryGetValue("terrain", out var terrainButton))
             terrainButton.Visible = Has(ImagePageCapabilities.SceneTerrainEdit) && resource.Key.Equals("Mmap.e5", StringComparison.OrdinalIgnoreCase);
         SetWriteEnabled(writable);
+        if (_buttons.TryGetValue("portrait-frame", out var portraitFrameButton))
+        {
+            portraitFrameButton.Enabled = writable && resource.Kind == ResourceKind.FaceComposite;
+            _paletteTip.SetToolTip(portraitFrameButton, "把头像框批量套用到所选头像；默认同步 Tou.dll，写入进入可撤回历史。");
+        }
         foreach (var key in new[] { "add", "delete", "replace", "map-pair", "pixel", "atlas-import", "rename" })
             if (_buttons.TryGetValue(key, out var button))
                 _paletteTip.SetToolTip(button, "此入口完成后立即写回磁盘，并记录可撤回历史。");

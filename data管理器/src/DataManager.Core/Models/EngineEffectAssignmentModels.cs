@@ -14,12 +14,27 @@ public sealed record EngineEffectItemEntity(int Id, string Name, int Selector, s
     int? Value, string ValueSource, IReadOnlyList<int> SharedItemIds)
 {
     public string Display => $"{Id}：{Name}";
+    public Domain.AccessoryRule AccessoryRule { get; init; }
+    public int Value15 { get; init; }
+    public int Value16 { get; init; }
     public long ValueFileOffset { get; init; } = -1;
     public string FilePath { get; init; } = string.Empty;
     public long SelectorFileOffset { get; init; } = -1;
     public long TypeFileOffset { get; init; } = -1;
     public int TypeValue { get; init; }
     public bool NeedsSpecialType { get; init; }
+}
+
+/// <summary>
+/// A selector-centred view over one or more items sharing the same equipment
+/// selector. The name comes from the item/equipment name pool, never from the
+/// personal/job effect-name pool.
+/// </summary>
+public sealed record EngineEffectSelectorEntity(int Selector, string Name, IReadOnlyList<int> ItemIds,
+    bool HasActiveItems, string Source)
+{
+    public int ItemCount => ItemIds.Count;
+    public string Display => $"0x{Selector:X2}：{Name}（{ItemCount}件）";
 }
 
 public sealed record EngineEffectJobEntity(int Id, string Name, int FamilyId)
@@ -57,6 +72,10 @@ public sealed record EngineEffectAssignmentEffect
     public string Key { get; init; } = string.Empty;
     public string Name { get; init; } = string.Empty;
     public string Description { get; init; } = string.Empty;
+    /// <summary>Alternative item-name aliases for this effect (e.g. 缮甲利兵 → 锋刃/缮甲).</summary>
+    public IReadOnlyList<string> Aliases { get; init; } = [];
+    /// <summary>Shared item selector override (e.g. 0x80 for 锋刃+缮甲).</summary>
+    public int? SharedSelector { get; init; }
     public int? PersonalEffectId { get; init; }
     public EngineEffectAssignmentKind Kind { get; init; }
     public IReadOnlyList<EngineEffectCallSite> BindingPoints { get; init; } = [];
@@ -98,6 +117,14 @@ public sealed record EngineEffectAssignmentCatalog
     public IReadOnlyList<EngineEffectJobEntity> Jobs { get; init; } = [];
     public IReadOnlyList<EngineEffectPersonEntity> Persons { get; init; } = [];
     public IReadOnlyList<EngineEffectAssignmentEffect> Effects { get; init; } = [];
+    public IReadOnlyList<EngineEffectSelectorEntity> Selectors { get; init; } = [];
+    public IReadOnlyDictionary<int, string> ItemEffectNames { get; init; } = new Dictionary<int, string>();
+    /// <summary>Explicit item-name-slot aliases: selector → effect key (e.g. 0x80 缮甲利兵 → effect:165 锋刃).</summary>
+    public IReadOnlyDictionary<int, string> ItemEffectAliases { get; init; } = new Dictionary<int, string>();
+    /// <summary>Multi-effect alias groups: selector → effect keys (e.g. 0x80 → 锋刃+缮甲).</summary>
+    public IReadOnlyDictionary<int, IReadOnlyList<string>> ItemEffectAliasGroups { get; init; } = new Dictionary<int, IReadOnlyList<string>>();
+    /// <summary>Every physically defined item-effect name slot, including empty/reserved slots.</summary>
+    public IReadOnlyList<int> ItemEffectSlotIds { get; init; } = [];
     public IReadOnlyList<EngineEffectAssignmentEffect> Pool => Effects;
     public IReadOnlyList<int> KnownItemSelectors { get; init; } = [];
     public bool JobLayoutVerified { get; init; }

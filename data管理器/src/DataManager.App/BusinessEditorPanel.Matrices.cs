@@ -129,6 +129,7 @@ public sealed partial class BusinessEditorPanel
             arranging = true;
             try
             {
+                body.SuspendLayout();
                 // Pixel fonts make the constraint physical: at 144 DPI twenty
                 // native numeric editors must still fit a 720-pixel window.
                 // Restore the surrounding form's normal font as room increases.
@@ -142,15 +143,24 @@ public sealed partial class BusinessEditorPanel
                     var key = (baseline.FontFamily.Name, pixels, baseline.Style);
                     if (!fittedFonts.TryGetValue(key, out candidate!))
                         fittedFonts.Add(key, candidate = new Font(baseline.FontFamily, pixels, baseline.Style, GraphicsUnit.Pixel));
-                    minimumWidths = pageColumns.Select(column => MinimumColumnWidth(column, candidate)).ToArray();
                     var headerHeight = candidate.Height + Math.Max(4, 4 * page.DeviceDpi / 96);
                     var fitsHeight = headerHeight + maximumRows * (candidate.Height + nativePadding) + 2 <= counterHeight;
-                    if ((fitsHeight && minimumWidths.Sum() <= body.ClientSize.Width) || pixels <= 9) break;
+                    if (fitsHeight || pixels <= 9)
+                    {
+                        minimumWidths = pageColumns.Select(column => MinimumColumnWidth(column, candidate)).ToArray();
+                        if (minimumWidths.Sum() <= body.ClientSize.Width || pixels <= 9) break;
+                    }
                     pixels = Math.Max(9, pixels - .5f);
                 }
                 if (!page.Font.Equals(candidate))
                 {
-                    page.Font = candidate;
+                    var matrices = Descendants(body).OfType<TableLayoutPanel>().ToArray();
+                    foreach (var matrix in matrices) matrix.SuspendLayout();
+                    try { page.Font = candidate; }
+                    finally
+                    {
+                        for (int i = matrices.Length - 1; i >= 0; --i) matrices[i].ResumeLayout(true);
+                    }
                     // Measure the native children again after inherited Font
                     // and preferred-height notifications have propagated.
                     scheduler?.Request();
@@ -169,9 +179,10 @@ public sealed partial class BusinessEditorPanel
                 }
                 previousLayout = (body.ClientSize, page.DeviceDpi, baseline, nativePadding);
             }
-            finally { arranging = false; }
+            finally { body.ResumeLayout(true); arranging = false; }
         }
         scheduler = new LayoutScheduler(page, Arrange);
+        Arrange();
         body.ClientSizeChanged += (_, _) => scheduler.Request();
         EventHandler fontChanged = (_, _) => scheduler.Request();
         FontChanged += fontChanged;
@@ -200,6 +211,7 @@ public sealed partial class BusinessEditorPanel
                 Name = "EditableMatrix", Dock = DockStyle.None, ColumnCount = headers.Length, RowCount = rowsPerColumn + 1,
                 Margin = Padding.Empty, Padding = Padding.Empty, GrowStyle = TableLayoutPanelGrowStyle.FixedSize
             };
+            table.SuspendLayout();
             for (var column = 0; column < headers.Length; column++)
                 table.ColumnStyles.Add(new ColumnStyle(column == headers.Length - 1 ? SizeType.Percent : SizeType.Absolute,
                     column == headers.Length - 1 ? 100 : 0));
@@ -223,6 +235,7 @@ public sealed partial class BusinessEditorPanel
                     }
                     table.Controls.Add(control, column, row + 1);
                 }
+            table.ResumeLayout(true);
             viewport.Controls.Add(table);
             columns.Controls.Add(viewport, group, 0);
             Font? headerFont = null;
@@ -234,6 +247,7 @@ public sealed partial class BusinessEditorPanel
                 arranging = true;
                 try
                 {
+                table.SuspendLayout();
                 var available = Math.Max(1, viewport.ClientSize.Width);
                 if (headerFont == null || headerFont.Size != table.Font.Size || headerFont.Unit != table.Font.Unit ||
                     headerFont.Style != (table.Font.Style | FontStyle.Bold) || !headerFont.FontFamily.Equals(table.Font.FontFamily))
@@ -286,9 +300,9 @@ public sealed partial class BusinessEditorPanel
                         editor.Margin = new Padding(0, Math.Max(0, (rowHeight - editor.Height) / 2), 0, 0);
                     }
                 }
-                finally { arranging = false; }
+                finally { table.ResumeLayout(true); arranging = false; }
             }
-            var scheduler = new LayoutScheduler(viewport, () => { Arrange(); table.PerformLayout(); });
+            var scheduler = new LayoutScheduler(viewport, Arrange);
             table.FontChanged += (_, _) => scheduler.Request();
             table.DpiChangedAfterParent += (_, _) => scheduler.Request();
             table.HandleCreated += (_, _) => scheduler.Request();

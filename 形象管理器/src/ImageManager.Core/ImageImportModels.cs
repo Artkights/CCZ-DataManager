@@ -12,7 +12,11 @@ public sealed record ImageImportAssignment(LogicalImageAsset? Target, string Rol
 
 public sealed record ImageImportRequest(ProjectProfile Project, ImageResourceDescriptor Resource,
     ImageImportOperation Operation, IReadOnlyList<ImageImportAssignment> Assignments,
-    ImageImportOutputFormat? OutputFormat = null);
+    ImageImportOutputFormat? OutputFormat = null)
+{
+    // Only the explicitly confirmed orphan number may receive a placeholder back.
+    public int? ConfirmedOrphanFront { get; init; }
+}
 
 /// <summary>After is decoded from the encoded candidate, including palette quantization.</summary>
 public sealed record ImageImportPreviewRow(string TargetLabel, string Role, string SourcePath,

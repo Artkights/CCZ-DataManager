@@ -195,7 +195,9 @@ internal static class AppearanceSaveIntegrationTests
         var root = TestSupport.CreateCoreCopy(source);
         try
         {
-            var native = File.ReadAllBytes(Path.Combine(source, "SV", "SV004.E5S"));
+            // The current 6.5 distribution ships slots 001/002 but no 004.
+            var slot = Path.Combine(source, "SV", "SV004.E5S");
+            var native = File.ReadAllBytes(File.Exists(slot) ? slot : Path.Combine(source, "SV", "SV001.E5S"));
             Directory.CreateDirectory(Path.Combine(root, "SV"));
             File.WriteAllBytes(Path.Combine(root, "SV", "SV001.E5S"), native);
             File.WriteAllBytes(Path.Combine(root, "SV", "SV002.E5S"), native);

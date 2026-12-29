@@ -9,8 +9,8 @@
     <ApplicationHighDpiMode>PerMonitorV2</ApplicationHighDpiMode>
     <AssemblyName>界面管理器</AssemblyName>
     <RootNamespace>UiManager.App</RootNamespace>
-    <Version>1.2026.1213.21</Version>
-    <InformationalVersion>1.2026.1213.21</InformationalVersion>
+    <Version>1.2026.1213.26</Version>
+    <InformationalVersion>1.2026.1213.26</InformationalVersion>
     <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
   </PropertyGroup>
   <ItemGroup>

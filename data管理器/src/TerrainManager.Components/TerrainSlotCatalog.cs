@@ -28,13 +28,12 @@ public sealed class TerrainSlotCatalog
 
         foreach (var slot in slots)
         {
-            var (pw, ph) = ReadPixelSize(slot.ReadOnlyBaseMapPath);
             views.Add(new TerrainSlotView
             {
                 Slot = slot,
                 SortKey = slot.DirectoryIndex,
-                BasePixelWidth = pw,
-                BasePixelHeight = ph,
+                BasePixelWidth = slot.BasePixelWidth,
+                BasePixelHeight = slot.BasePixelHeight,
             });
         }
 
@@ -79,7 +78,5 @@ public sealed class TerrainSlotCatalog
             CultureInfo.InvariantCulture, out var id) ? id : -1;
     }
 
-    private static (int Width, int Height) ReadPixelSize(string? path)
-        => string.IsNullOrEmpty(path) ? (0, 0)
-            : ReadOnlyBaseMapSource.TryReadDimensions(path, out var w, out var h) ? (w, h) : (0, 0);
+
 }

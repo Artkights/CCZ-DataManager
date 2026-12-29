@@ -41,6 +41,13 @@ internal static class TestSupport
 
     /// <summary>Waits for the actual asynchronous host history operation and its UI refresh.</summary>
     public static void RestoreSavedHistory(DataManager.App.MainForm form, bool redo)
+        => RunHistoryIo(form, () =>
+        {
+            if (redo) form.RedoSavedForSmokeTest();
+            else form.UndoSavedForSmokeTest();
+        });
+
+    public static void RunHistoryIo(DataManager.App.MainForm form, Action start)
     {
         var previousContext = SynchronizationContext.Current;
         var busy = typeof(DataManager.App.MainForm).GetField("_historyIoBusy",
@@ -50,14 +57,13 @@ internal static class TestSupport
             // A short DoEvents loop does not retain the Windows Forms context
             // installed by Application.Run, so provide it before the first await.
             SynchronizationContext.SetSynchronizationContext(new WindowsFormsSynchronizationContext());
-            if (redo) form.RedoSavedForSmokeTest();
-            else form.UndoSavedForSmokeTest();
+            start();
             var timer = System.Diagnostics.Stopwatch.StartNew();
             while ((bool)busy.GetValue(form)!)
             {
                 Application.DoEvents(); Thread.Sleep(1);
                 if (timer.Elapsed > TimeSpan.FromSeconds(30))
-                    throw new TimeoutException("主窗异步历史恢复未完成。");
+                    throw new TimeoutException("主窗异步保存或历史恢复未完成。");
             }
             Application.DoEvents();
         }

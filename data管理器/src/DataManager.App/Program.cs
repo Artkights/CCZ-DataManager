@@ -19,6 +19,10 @@ internal static class Program
             return BundleVerification.Run(args, resourcesOnly: true);
         if (args.Length > 0 && args[0].Equals("--verify-extend", StringComparison.OrdinalIgnoreCase))
             return ExtendBundleVerification.Run(args);
+        if (args.Length > 0 && args[0].Equals("--verify-update", StringComparison.OrdinalIgnoreCase))
+            return UpdateCli.Verify();
+        if (args.Length > 0 && args[0].Equals("--check-update", StringComparison.OrdinalIgnoreCase))
+            return UpdateCli.Check(args);
         Application.Run(new MainForm());
         return 0;
     }

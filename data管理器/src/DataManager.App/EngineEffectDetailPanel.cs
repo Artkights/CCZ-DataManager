@@ -32,6 +32,7 @@ public sealed partial class EngineEffectDetailPanel : UserControl
     private EngineEffectCallScope _scope;
     private string? _pendingName;
     private byte? _pendingSuffix;
+    private byte? _pendingItemSuffix;
     private string? _pendingDescription;
     private string _baseTitle = string.Empty;
     private string _suffixVersion = string.Empty;
@@ -47,20 +48,24 @@ public sealed partial class EngineEffectDetailPanel : UserControl
 
     public event EventHandler? PendingChangesChanged;
     public event EventHandler? WriteCompleted;
-    public bool HasPendingChanges => _pendingCalls.Count > 0 || _pendingName != null || _pendingSuffix != null || _pendingDescription != null;
+    public bool HasPendingChanges => _pendingCalls.Count > 0 || _pendingName != null || _pendingSuffix != null ||
+                                      _pendingItemSuffix != null || _pendingDescription != null;
     internal Action CaptureDraftRecovery()
     {
-        var calls = _pendingCalls.ToArray(); var name = _pendingName; var suffix = _pendingSuffix; var description = _pendingDescription;
+        var calls = _pendingCalls.ToArray(); var name = _pendingName; var suffix = _pendingSuffix;
+        var itemSuffix = _pendingItemSuffix; var description = _pendingDescription;
         return () =>
         {
             _pendingCalls.Clear(); foreach (var pair in calls) _pendingCalls.Add(pair.Key, pair.Value);
-            _pendingName = name; _pendingSuffix = suffix; _pendingDescription = description;
+            _pendingName = name; _pendingSuffix = suffix; _pendingItemSuffix = itemSuffix;
+            _pendingDescription = description;
             _binding = true;
             try
             {
                 if (name != null) _nameEditor.Editor.Text = name;
                 if (description != null) _descriptionEditor.Editor.Text = description;
                 if (suffix is { } value) SelectSuffix(value);
+                if (itemSuffix is { } itemValue) SelectItemSuffix(itemValue);
             }
             finally { _binding = false; }
             BindCurrentCall(_selectedCall, _scope); UpdatePendingUi();
@@ -89,7 +94,16 @@ public sealed partial class EngineEffectDetailPanel : UserControl
     internal Button WriteCallButtonForSmokeTest => _writeCallButton;
     internal ByteTextEditor NameEditorForSmokeTest => _nameEditor;
     internal ByteTextEditor DescriptionEditorForSmokeTest => _descriptionEditor;
+
+    /// <summary>Focus the editable Ekd5.exe name slot (left-list double-click / F2).</summary>
+    internal void BeginRename()
+    {
+        if (_row?.HasNameSlot != true) return;
+        _nameEditor.Editor.Focus();
+        _nameEditor.Editor.SelectAll();
+    }
     internal ComboBox SuffixComboForSmokeTest => _suffixCombo;
+    internal ComboBox ItemSuffixComboForSmokeTest => _itemSuffixCombo;
     internal ComboBox EntryComboForSmokeTest => _entryCombo;
     internal ComboBox ValueModeComboForSmokeTest => _valueModeCombo;
     internal ComboBox StackingComboForSmokeTest => _stackingCombo;
@@ -164,6 +178,7 @@ public sealed partial class EngineEffectDetailPanel : UserControl
         _rootInfos = report.RootInfos.ToDictionary(info => info.Address);
         _itemSelectors = null;
         RebuildSuffixChoices(report.EngineVersion);
+        RebuildItemSuffixChoices(report.EngineVersion);
         _itemChoices = report.Effects.OrderBy(row => row.EffectId).Select(row => new EngineEffectChoiceItem(row.EffectId,
             string.IsNullOrWhiteSpace(row.Name) ? $"未命名特效 {row.EffectId}" : row.Name)).ToArray();
         _jobChoices = _itemChoices;
@@ -213,10 +228,25 @@ public sealed partial class EngineEffectDetailPanel : UserControl
         _binding = true;
         try
         {
-            _itemIdCombo.Items.Clear();
-            _personalIdCombo.Items.Clear();
-            _suffixCombo.Items.Clear();
-            _suffixVersion = string.Empty;
+            _itemIdCombo.BeginUpdate();
+            _personalIdCombo.BeginUpdate();
+            _suffixCombo.BeginUpdate();
+            _itemSuffixCombo.BeginUpdate();
+            try
+            {
+                _itemIdCombo.Items.Clear();
+                _personalIdCombo.Items.Clear();
+                _suffixCombo.Items.Clear();
+                _itemSuffixCombo.Items.Clear();
+                _suffixVersion = string.Empty;
+            }
+            finally
+            {
+                _itemIdCombo.EndUpdate();
+                _personalIdCombo.EndUpdate();
+                _suffixCombo.EndUpdate();
+                _itemSuffixCombo.EndUpdate();
+            }
         }
         finally { _binding = false; }
         _references = new Dictionary<int, EngineEffectReferenceSummary>();
@@ -318,6 +348,7 @@ public sealed partial class EngineEffectDetailPanel : UserControl
             _nameEditor.Bind(nameConstraint, row.Name);
             _nameEditor.Editor.Select(0, 0);
             SelectSuffix(row.SuffixByte ?? 0);
+            SelectItemSuffix(row.ItemSuffixByte ?? 0);
 
             var descriptionConstraint = new TextFieldConstraint(200, 199, false,
                 "Imsg 200 字节说明槽；末字节保留 NUL 结束符。");
@@ -374,6 +405,7 @@ public sealed partial class EngineEffectDetailPanel : UserControl
     {
         var previous = _binding;
         _binding = true;
+        _suffixCombo.BeginUpdate();
         try
         {
             _suffixCombo.Items.Clear();
@@ -388,7 +420,43 @@ public sealed partial class EngineEffectDetailPanel : UserControl
                 _suffixCombo.Items.Add(new SuffixChoice((byte)value, text));
             }
         }
-        finally { _binding = previous; }
+        finally { _suffixCombo.EndUpdate(); _binding = previous; }
+    }
+
+    private void RebuildItemSuffixChoices(string version)
+    {
+        var previous = _binding;
+        _binding = true;
+        _itemSuffixCombo.BeginUpdate();
+        try
+        {
+            _itemSuffixCombo.Items.Clear();
+            foreach (var value in ItemEffectSuffixService.Choices(version))
+                _itemSuffixCombo.Items.Add(new SuffixChoice(value,
+                    $"0x{value:X2} {ItemEffectSuffixService.Name(value, version)}"));
+        }
+        finally { _itemSuffixCombo.EndUpdate(); _binding = previous; }
+    }
+
+    private void SelectItemSuffix(int value)
+    {
+        for (var index = 0; index < _itemSuffixCombo.Items.Count; index++)
+            if (_itemSuffixCombo.Items[index] is SuffixChoice choice && choice.Value == value)
+            {
+                _itemSuffixCombo.SelectedIndex = index;
+                return;
+            }
+        _itemSuffixCombo.SelectedIndex = -1;
+    }
+
+    private void CaptureItemSuffixPending()
+    {
+        if (_binding || _scope is not (EngineEffectCallScope.Effect or EngineEffectCallScope.Derived) ||
+            _row?.ItemSuffixByte is not { } original) return;
+        _pendingItemSuffix = _itemSuffixCombo.SelectedItem is SuffixChoice choice && choice.Value != original
+            ? choice.Value
+            : null;
+        UpdatePendingUi();
     }
 
     private void WireLayoutEvents()
@@ -396,6 +464,7 @@ public sealed partial class EngineEffectDetailPanel : UserControl
         _nameEditor.Editor.InputGuard.StateChanged += (_, _) => CaptureNamePending();
         _descriptionEditor.Editor.InputGuard.StateChanged += (_, _) => CaptureDescriptionPending();
         _suffixCombo.SelectedIndexChanged += (_, _) => CaptureSuffixPending();
+        _itemSuffixCombo.SelectedIndexChanged += (_, _) => CaptureItemSuffixPending();
         _entryCombo.SelectedIndexChanged += (_, _) => CaptureCallPending();
         _valueModeCombo.SelectedIndexChanged += (_, _) => CaptureCallPending();
         _stackingCombo.SelectedIndexChanged += (_, _) => CaptureCallPending();
@@ -450,6 +519,7 @@ public sealed partial class EngineEffectDetailPanel : UserControl
 
     private void FillCalls(EngineEffectScanRow row)
     {
+        _callsGrid.SuspendLayout();
         _callsGrid.Rows.Clear();
         var calls = row.CallSiteDetails.Concat(row.DerivedCallDetails).Concat(row.TableCallDetails)
             .Concat(row.LoopCallDetails).ToArray();
@@ -472,6 +542,7 @@ public sealed partial class EngineEffectDetailPanel : UserControl
         _effectCallsPage.Text = $"调用点（{calls.Length}）";
         _callsEmpty.Visible = calls.Length == 0;
         if (_callsEmpty.Visible) { _callsEmpty.Text = NoCallText(row); _callsEmpty.BringToFront(); }
+        _callsGrid.ResumeLayout();
     }
 
     private string NoCallText(EngineEffectScanRow row)
@@ -553,6 +624,7 @@ public sealed partial class EngineEffectDetailPanel : UserControl
     }
     private void FillReferences(EngineEffectScanRow row)
     {
+        _referenceGrid.SuspendLayout();
         _referenceGrid.Rows.Clear();
         _binding = true;
         try
@@ -591,11 +663,12 @@ public sealed partial class EngineEffectDetailPanel : UserControl
             if (_referencesEmpty.Visible) _referencesEmpty.BringToFront();
             _referencesPage.Text = $"跨文件引用（{summary.PersonAssignments.Count}）";
         }
-        finally { _binding = false; }
+        finally { _referenceGrid.ResumeLayout(); _binding = false; }
     }
 
     private void FillCallPaths(EngineEffectCallSite? call)
     {
+        _callPathsGrid.SuspendLayout();
         _callPathsGrid.Rows.Clear();
         var paths = call?.CallerPaths ?? [];
         if (paths.Count > 0)
@@ -638,10 +711,12 @@ public sealed partial class EngineEffectDetailPanel : UserControl
             ? "调用链（0）"
             : $"调用链（{paths.Count} 条 / {call.ConsumerRootCount} 个 E8 根" +
               (call.ReachesProcessEntry ? "，含 PE 入口" : string.Empty) + "）";
+        _callPathsGrid.ResumeLayout();
     }
 
     private void FillDerivedCalls(EngineEffectScanReport report)
     {
+        _derivedGrid.SuspendLayout();
         _derivedGrid.Rows.Clear();
         _binding = true;
         try
@@ -666,10 +741,12 @@ public sealed partial class EngineEffectDetailPanel : UserControl
         _derivedEmpty.Visible = total == 0;
         if (_derivedEmpty.Visible) _derivedEmpty.BringToFront();
         _writeDerivedButton.Enabled = false;
+        _derivedGrid.ResumeLayout();
     }
 
     private void FillUnassignedCalls(EngineEffectScanReport report)
     {
+        _unassignedGrid.SuspendLayout();
         _unassignedGrid.Rows.Clear();
         _binding = true;
         try
@@ -693,10 +770,12 @@ public sealed partial class EngineEffectDetailPanel : UserControl
         _unassignedEmpty.Visible = report.UnassignedCalls.Count == 0;
         if (_unassignedEmpty.Visible) _unassignedEmpty.BringToFront();
         _writeCallButton.Enabled = false;
+        _unassignedGrid.ResumeLayout();
     }
 
     private void FillInternalCalls(EngineEffectScanReport report)
     {
+        _internalGrid.SuspendLayout();
         _internalGrid.Rows.Clear();
         _binding = true;
         try
@@ -717,6 +796,7 @@ public sealed partial class EngineEffectDetailPanel : UserControl
         _internalCallsPage.Text = $"引擎内部（{report.InternalCalls.Count}）";
         _internalEmpty.Visible = report.InternalCalls.Count == 0;
         if (_internalEmpty.Visible) _internalEmpty.BringToFront();
+        _internalGrid.ResumeLayout();
     }
 
     private void UnassignedSelectionChanged()
@@ -812,6 +892,8 @@ public sealed partial class EngineEffectDetailPanel : UserControl
     {
         _nameEditor.Enabled = enabled && _row?.HasNameSlot == true;
         _suffixCombo.Enabled = enabled && _row?.HasNameSlot == true && _row.SuffixByte != null;
+        _itemSuffixCombo.Enabled = enabled && _row?.ItemSuffixByte != null &&
+                                   ItemEffectSuffixService.IsWritable(_report?.EngineVersion);
         _descriptionEditor.Enabled = enabled && _row?.HasDescriptionSlot == true;
     }
 
@@ -1044,6 +1126,7 @@ public sealed partial class EngineEffectDetailPanel : UserControl
         _pendingCalls.Clear();
         _pendingName = null;
         _pendingSuffix = null;
+        _pendingItemSuffix = null;
         _pendingDescription = null;
     }
 
@@ -1114,16 +1197,26 @@ public sealed partial class EngineEffectDetailPanel : UserControl
     /// </summary>
     private string ItemEffectText(EngineEffectScanRow row)
     {
+        var version = _report?.EngineVersion ?? string.Empty;
         if (!row.HasItemNameSlot && row.ItemSuffixByte == null)
-            return "当前基底未确认宝物/装备特效名称池。";
+        {
+            // Default/no-call effect rows live in the personal/job name pool and
+            // legitimately have no item slot. Do not report this as a failed pool:
+            // the item pool itself may be fine (for example the 6.6 山贼 layout).
+            return string.Equals(version, "6.4", StringComparison.Ordinal)
+                ? "当前基底未确认宝物/装备特效名称池。"
+                : "宝物特效名称：该特效号未占用宝物槽（宝物/装备特效号范围 0x1A–0xFF）。" +
+                  "上方“说明”框可直接编辑；宝物特效名称请到“宝物特效”页选中对应装备后修改。";
+        }
         var parts = new List<string>();
         parts.Add(row.HasItemNameSlot
-            ? $"宝物特效名称：{(string.IsNullOrWhiteSpace(row.ItemName) ? "（空）" : row.ItemName)}"
+            ? $"宝物特效名称：{(string.IsNullOrWhiteSpace(row.ItemName) ? "（空）" : row.ItemName)}" +
+              "（可在“宝物特效”页改名）"
             : "宝物特效名称：该特效号未占用宝物槽");
         if (string.Equals(_report?.EngineVersion, "6.4", StringComparison.Ordinal) && row.HasItemNameSlot)
             parts.Add("6.4 宝物名称池为候选位置，消费者未验证");
         if (row.ItemSuffixByte is { } suffix)
-            parts.Add($"宝物后缀：0x{suffix:X2} {row.ItemSuffixLabel}");
+            parts.Add($"宝物后缀：0x{suffix:X2} {ItemEffectSuffixService.Name(suffix, _report?.EngineVersion)}");
         else if (string.Equals(_report?.EngineVersion, "6.6", StringComparison.Ordinal))
             parts.Add("宝物后缀：该特效号没有独立后缀槽");
         else

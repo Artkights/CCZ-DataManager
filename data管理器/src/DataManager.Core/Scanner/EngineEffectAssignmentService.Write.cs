@@ -1,6 +1,7 @@
 using System.Buffers.Binary;
 using DataManager.Core.Binary;
 using DataManager.Core.Editing;
+using DataManager.Core.Domain;
 using DataManager.Core.Models;
 
 namespace DataManager.Core.Scanner;
@@ -111,6 +112,7 @@ public sealed partial class EngineEffectAssignmentService
         }
         var candidates = new List<WorkspaceBinaryCandidate>();
         if (!before.AsSpan().SequenceEqual(after)) candidates.Add(new(report.ExePath, before, after, "特效分配"));
+        var expectedValues = new Dictionary<int, int>(draft.ItemValues);
         var changedItems = draft.ItemValues.Keys.Concat(draft.ItemSelectorTargets.Keys).Concat(draft.SpecialItemIds).Distinct();
         foreach (var group in changedItems.GroupBy(id => draft.Catalog.Items.Single(item => item.Id == id).FilePath,
                      StringComparer.OrdinalIgnoreCase))
@@ -119,8 +121,28 @@ public sealed partial class EngineEffectAssignmentService
             var itemAfter = (byte[])itemBefore.Clone();
             foreach (var id in group)
             {
-                var item = draft.Catalog.Items.Single(item => item.Id == id);
-                if (draft.ItemValues.TryGetValue(id, out var value))
+                var original = draft.Catalog.Items.Single(item => item.Id == id);
+                var targetItem = EffectiveItem(draft, original);
+                var item = original;
+                if (original.AccessoryRule != AccessoryRule.Standard)
+                {
+                    int start = checked((int)original.SelectorFileOffset - 0x11);
+                    if (start < 0 || start > itemBefore.Length - 25 || itemBefore[start + 0x15] != original.Value15 ||
+                        itemBefore[start + 0x16] != original.Value16 || itemBefore[start + 0x12] != 2 ||
+                        itemBefore[start + 0x11] != original.Selector)
+                    { errors.Add($"宝物{id}辅助字段已变化，请重新扫描。"); continue; }
+                    // Carry the displayed number across a field switch instead of exposing stale bytes.
+                    if (targetItem.ValueFileOffset != original.ValueFileOffset && targetItem.Value is int moved)
+                        expectedValues[id] = moved;
+                    item = original with { ValueFileOffset = targetItem.ValueFileOffset, ValueSource = targetItem.ValueSource,
+                        Value = itemBefore[checked((int)targetItem.ValueFileOffset)] };
+                    if (original.AccessoryRule.FallsBack(targetItem.Selector) && targetItem.Value == 0 && original.Value15 != 0)
+                    {
+                        itemAfter[start + 0x15] = 0;
+                        impact.Add($"宝物 {id}：同时清零 +0x15，防止引擎回退读取旧值。");
+                    }
+                }
+                if (expectedValues.TryGetValue(id, out var value))
                 {
                     if (item.ValueFileOffset < 0 || item.ValueFileOffset >= itemBefore.Length || item.Value is not { } oldValue ||
                         itemBefore[checked((int)item.ValueFileOffset)] != oldValue || value is < 0 or > 255)
@@ -156,7 +178,7 @@ public sealed partial class EngineEffectAssignmentService
             ExpectedItemTargets = new Dictionary<string, int>(draft.ItemTargets),
             ExpectedJobTargets = draft.JobTargets.ToDictionary(pair => pair.Key, pair => pair.Value.ToArray()),
             ExpectedPersonTargets = draft.PersonTargets.ToDictionary(pair => pair.Key, pair => pair.Value.ToArray()),
-            ExpectedItemValues = new Dictionary<int, int>(draft.ItemValues),
+            ExpectedItemValues = expectedValues,
             ExpectedItemSelectors = new Dictionary<int, int>(draft.ItemSelectorTargets),
             ExpectedItemTypes = draft.SpecialItemIds.ToDictionary(id => id,
                 id => draft.Catalog.Items.Single(item => item.Id == id).TypeValue + 1)
@@ -185,13 +207,12 @@ public sealed partial class EngineEffectAssignmentService
         // Verification runs before the transaction refreshes the caller's documents.
         // Open a separate read-only view so item selector/type/N semantics come from
         // the written files rather than the original TableDocument byte cache.
-        var writtenWorkspace = new ProjectWorkspace();
-        writtenWorkspace.Open(workspace.RootPath);
+        var writtenWorkspace = ProjectWorkspace.ReadForVerification(workspace.RootPath);
         var report = new EngineEffectScanService().Scan(writtenWorkspace);
         var catalog = Read(writtenWorkspace, report);
         foreach (var (id, value) in preview.ExpectedItemValues)
             if (catalog.Items.SingleOrDefault(item => item.Id == id)?.Value != value)
-                throw new InvalidDataException($"宝物{id}真实特殊效果值写后语义复读不符。");
+                throw new InvalidDataException($"宝物{id}真实特殊效果值写后语义复读不符。预期 {value}，实际 {catalog.Items.SingleOrDefault(x => x.Id == id)?.Value}");
         foreach (var (id, selector) in preview.ExpectedItemSelectors)
             if (catalog.Items.SingleOrDefault(item => item.Id == id)?.Selector != selector)
                 throw new InvalidDataException($"宝物{id}实际装备号写后语义复读不符。");

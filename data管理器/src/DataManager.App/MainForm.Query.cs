@@ -256,8 +256,13 @@ public sealed partial class MainForm
         _bindingQueryInputs = true;
         try
         {
-            foreach (var combo in _queryFields) combo.Items.Clear();
-            foreach (var input in _queryInputs) input.Clear();
+            foreach (var combo in _queryFields) combo.BeginUpdate();
+            try
+            {
+                foreach (var combo in _queryFields) combo.Items.Clear();
+                foreach (var input in _queryInputs) input.Clear();
+            }
+            finally { foreach (var combo in _queryFields) combo.EndUpdate(); }
         }
         finally { _bindingQueryInputs = false; }
         _emptyQueryLabel.Visible = false;

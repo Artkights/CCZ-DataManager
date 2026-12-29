@@ -261,6 +261,13 @@ public sealed class EngineConstantService
                 new("6.6 兵种14槽（上限5）", 0x0051175D, 0xE2F5D, 1, [0x0E], [0xFF, 0x05],
                     Bases: ["6.6"], Relocate: true, Optional: true, Nature: "特效值槽",
                     RelativePointerVa: 0x00500C3B, RelativeOffset: 0x75D),
+                // 复刻版6.6山贼/国庆及以其为底的行117两个兵种槽都写作 FF（空槽），
+                // 但槽0的值字节保留默认 5，疾风攻击正是按这个 N 结算。该形态在
+                // 官方 6.6 里不出现（官方为 04 00 4C 05 FF 00），因此单独收录。
+                new("6.6 山贼空槽（行117 +0x0D）", 0x0051175D, 0xE2F5D, 1,
+                    [0x06, 0x00, 0x04, 0x00, 0xFF], [0xFF, 0x00],
+                    Bases: ["6.6"], Relocate: true, Optional: true, Nature: "特效值槽",
+                    RelativePointerVa: 0x00500C3B, RelativeOffset: 0x75D),
                 new("6.6-6.5式", 0x0043BD88, 0x3B188, 1, [0xD8, 0x6B, 0xC0], [0xFF, 0x75],
                     Bases: ["6.6"], Relocate: true, Optional: true)
             ]),
@@ -898,6 +905,27 @@ public sealed class EngineConstantService
         value = Unmatched(definition, failures.Count > 0
             ? string.Join("；", failures.Distinct(StringComparer.Ordinal))
             : "指令签名不匹配，保持只读。");
+        // Some derivative engines remove an optional balance immediate by
+        // replacing the whole instruction with NOPs. That is an intentional
+        // "no bonus" state, not a broken signature: keep the row read-only but
+        // explain why so the empty value is not mistaken for a load failure.
+        if (applicable.Any(layout =>
+            {
+                if (layout.FieldFileOffset >= 0 &&
+                    layout.FieldFileOffset + layout.Length <= bytes.LongLength &&
+                    bytes.AsSpan(checked((int)layout.FieldFileOffset), layout.Length).IndexOfAnyExcept((byte)0x90) < 0)
+                    return true;
+                // The recorded file offset can point at the immediate byte of an
+                // instruction that a derivative base replaced as a whole. Locate
+                // the mapped VA and accept a compact NOP run around the field.
+                if (image.VirtualAddressToFileOffset(layout.FieldVa) is not { } offset) return false;
+                var start = Math.Max(0, offset - 1);
+                var end = Math.Min(bytes.LongLength, offset + layout.Length + 2);
+                return end - start >= Math.Max(2, layout.Length) &&
+                       bytes.AsSpan(checked((int)start), checked((int)(end - start)))
+                           .ToArray().Count(value => value == 0x90) >= Math.Max(2, layout.Length);
+            }))
+            value = Unmatched(definition, "该基底已把此补正指令改为 NOP（无补正），数值不适用，保持只读。");
         return false;
     }
 

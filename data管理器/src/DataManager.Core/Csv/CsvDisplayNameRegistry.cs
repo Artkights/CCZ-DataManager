@@ -36,6 +36,7 @@ public static class CsvDisplayNameRegistry
         ["item-description-extended"] = "宝物扩展说明（256-511）",
         ["item-effect-names-low"] = "装备特效名称池（低段）",
         ["item-effect-names-high"] = "装备特效名称池（高段）",
+        ["item-effect-names-ext"] = "装备特效名称池（80-FE扩展）",
         ["item-effect-names-66"] = "装备特效名称池（六点六）",
         ["equipment-type-names"] = "装备类型名称",
         ["equipment-type-display"] = "装备类型显示",

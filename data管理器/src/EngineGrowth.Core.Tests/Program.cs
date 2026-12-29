@@ -19,6 +19,11 @@ static class Check
     {
         try
         {
+            if (args.FirstOrDefault() == "--transform")
+            {
+                foreach (var root in args.Skip(1)) RunTransform(root);
+                return 0;
+            }
             foreach (var root in args) RunShared(root);
             RunLegacyCoexistenceWorkspace(args.First(root => root.Contains("洗隋")));
             RunWorkspace(args.First(root => root.Contains("加强版6.5")));
@@ -29,6 +34,36 @@ static class Check
         }
         catch (Exception ex) { Console.Error.WriteLine(ex); return 1; }
     }
+    static void RunTransform(string root)
+    {
+        var source = TreasureTransformService.Load(root);
+        Console.WriteLine($"{root} {source.Base.Version} {source.Base.TransformEntryVa:X} key {source.Base.KeyReadVa:X} rules {source.Rules.Count} {source.Base.ReadOnlyReason} {string.Join(",",source.ContractErrors)}");
+        string target = Directory.CreateTempSubdirectory("transform-").FullName;
+        try
+        {
+            foreach (var name in new[] { "Ekd5.exe", "Data.e5", "Star.e5", "Imsg.e5" })
+                File.Copy(Path.Combine(root, name), Path.Combine(target, name));
+            var workspace = new ProjectWorkspace();
+            workspace.Open(target);
+            var draft = EngineGrowthDraftService.For(workspace);
+            Assert(draft.CanEditRules, draft.RulesReadOnlyReason);
+            int id = source.Base.HasRelocatedKey ? 0x1E : draft.Slots.First(s => s.Refs.Count > 0).Id;
+            RuleStage[] stages = [new(5, 51), new(9, 93)];
+            draft.SetRules(id, stages);
+            var saved = workspace.Save();
+            Assert(saved.Saved, string.Join(" / ", saved.Messages));
+            var after = TreasureTransformService.Load(target);
+            Assert(SameRules(after, id, stages) && after.Base.KeyReadVa == source.Base.KeyReadVa &&
+                source.Rules.All(p => p.Key == id || SameRules(after,p.Key,p.Value)), "规则丢失");
+            var check = new ProjectWorkspace();
+            check.Open(target);
+            var reopened = EngineGrowthDraftService.For(check);
+            Assert(reopened.CanEditRules && reopened.Preview(id)[8].Value == 93, "重开预览错误");
+            Console.WriteLine($"PASS {id:X2} {after.Rules.Count}");
+        }
+        finally { Directory.Delete(target, true); }
+    }
+
     static void RunShared(string root)
     {
         var path = Path.Combine(root, "Ekd5.exe"); var before = File.ReadAllBytes(path);

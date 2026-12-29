@@ -123,6 +123,8 @@ internal static class WinFormsSmokeTests
                 }
                 if (kind == BusinessPageKind.JobSeries)
                 {
+                    TestSupport.Assert(form.CopyButtonForSmokeTest.Visible && form.CopyButtonForSmokeTest.Text == "复制",
+                        "兵种系业务页没有显示复制功能入口");
                     TestSupport.Assert(new[] { "移动声音", "移动速度", "攻击声音", "远程兵种", "攻击延迟", "兵种类型", "策略伤害", "参与围攻" }
                         .All(name => Descendants(form.BusinessEditorForSmokeTest).OfType<Label>().Any(label => label.Text == name)), "兵种系属性缺少中文语义标签");
                     var terrain = Descendants(form.BusinessEditorForSmokeTest).Single(control => control.Name == "JobSeriesTerrain");
@@ -158,6 +160,12 @@ internal static class WinFormsSmokeTests
             CheckReboundJobAttributes(form);
             CheckAccessoryGroupEditor(form);
             form.SelectModuleForSmokeTest("人物");
+
+            var widePath = Path.Combine(copy, "persons-wide.csv");
+            var wide = form.ExportPageWideCsvForSmokeTest(BusinessPageKind.Persons, widePath);
+            TestSupport.Assert(wide.RowCount == 1024 && File.Exists(widePath), "人物单表 CSV 没有导出 1024 个实体行");
+            TestSupport.Assert(form.ImportPageWideCsvForSmokeTest(BusinessPageKind.Persons, widePath).ChangedCells == 0,
+                "人物单表 CSV 原样导回产生了变更");
 
             var exports = form.ExportBusinessCsvForSmokeTest(Path.Combine(copy, "csv"));
             TestSupport.Assert(exports.Any(item => item.TableKey == "persons") && exports.Any(item => item.TableKey == "person-biography"),
@@ -250,6 +258,30 @@ internal static class WinFormsSmokeTests
         }
         var workspace = form.WorkspaceForSmokeTest;
         var document = workspace.GetDocument("job-series-attributes");
+        TestSupport.Assert(Editor("策略伤害") is NumericUpDown,
+            "策略伤害（策伤比例）必须使用数值输入框，不能使用下拉框");
+        var seriesDocument = workspace.GetDocument("job-series");
+        var originalSeriesName = Convert.ToString(seriesDocument.Data.Rows[0]["名称"], CultureInfo.InvariantCulture) ?? string.Empty;
+        var nameEditor = (ByteTextEditor)Editor("名称");
+        var nameBox = nameEditor.Editor;
+        const string replacementSeriesName = "新兵种名";
+        nameBox.SelectAll();
+        TestSupport.Assert(nameBox.InputGuard.TryReplaceSelection(replacementSeriesName), "兵种系名称测试输入被拒绝");
+        TestSupport.Assert(form.BusinessEditorForSmokeTest.Flush(), "兵种系名称无法提交");
+        var counter0 = Descendants(form.BusinessEditorForSmokeTest).Single(control => control.Name == "JobSeriesCounter0");
+        TestSupport.Assert(Descendants(counter0).OfType<Label>().Any(label => label.Text == $"0：{replacementSeriesName}"),
+            "修改兵种系名称后兵种克制的名称显示没有更新");
+        var accessoryPage = form.BusinessEditorForSmokeTest.DetailTabs.TabPages.Cast<TabPage>().Single(tab => tab.Text == "辅助分组");
+        var accessoryCheck = Descendants(accessoryPage).OfType<CheckBox>().First(check => check.Name == "辅助分组兵种系0");
+        TestSupport.Assert(accessoryCheck.Text == replacementSeriesName,
+            "修改兵种系名称后辅助分组的名称显示没有更新");
+        form.UndoDraftForSmokeTest();
+        form.SelectModuleForSmokeTest("兵种");
+        form.SelectModuleForSmokeTest("兵种系");
+        form.EntityListForSmokeTest.SelectedIndex = 0;
+        Application.DoEvents();
+        TestSupport.Assert(Convert.ToString(workspace.GetDocument("job-series").Data.Rows[0]["名称"], CultureInfo.InvariantCulture) ==
+            originalSeriesName && !workspace.IsDirty, "兵种系名称测试草稿没有撤回");
         var baseline = new int[8, 40];
         for (var row = 0; row < 8; row++)
             for (var id = 0; id < 40; id++)
@@ -331,7 +363,7 @@ internal static class WinFormsSmokeTests
         TestSupport.Assert(checks.All(check => !check.Text.Contains('：')), "辅助分组复选框仍显示ID串");
         Descendants(page).OfType<Button>().Single(button => button.Text == "新增空白分组").PerformClick();
         TestSupport.Assert(grid.RowCount == original.Groups.Count + 1 && checks.All(check => !check.Checked), "新增分组没有生成空白草稿");
-        Descendants(page).OfType<Button>().Single(button => button.Text == "校验保存").PerformClick();
+        TestSupport.RunHistoryIo(form, Descendants(page).OfType<Button>().Single(button => button.Text == "校验保存").PerformClick);
         TestSupport.Assert(File.ReadAllBytes(Path.Combine(workspace.RootPath, "Ekd5.exe")).SequenceEqual(before), "空白辅助分组校验失败却写入EXE");
         checks[0].Checked = true;
         TestSupport.Assert(Convert.ToString(grid.CurrentRow!.Cells[1].Value) == checks[0].Text, "勾选未更新分组名称");
@@ -343,7 +375,7 @@ internal static class WinFormsSmokeTests
         form.SelectModuleForSmokeTest("人物"); form.SelectModuleForSmokeTest("兵种系"); ShowPage();
         page = Page(); checks = Descendants(page).OfType<CheckBox>().ToArray();
         TestSupport.Assert(checks[0].Checked && checks.Skip(1).All(check => !check.Checked), "跨模块切换丢失辅助分组草稿");
-        Descendants(page).OfType<Button>().Single(button => button.Text == "校验保存").PerformClick();
+        TestSupport.RunHistoryIo(form, Descendants(page).OfType<Button>().Single(button => button.Text == "校验保存").PerformClick);
         var reread = service.Read(workspace);
         TestSupport.Assert(reread.Groups.Count == original.Groups.Count + 1 && reread.Groups[^1].JobSeriesIds.SequenceEqual([0]), "辅助分组勾选保存后复读失败");
         TestSupport.Assert(workspace.UndoSaved().Success && File.ReadAllBytes(Path.Combine(workspace.RootPath, "Ekd5.exe")).SequenceEqual(before), "辅助分组UI保存不能逐字节撤回");

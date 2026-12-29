@@ -71,9 +71,8 @@ public sealed class EngineEffectScanService
             .Where(slot => !string.IsNullOrWhiteSpace(slot.Name))
             .GroupBy(slot => slot.EffectId)
             .ToDictionary(group => group.Key, group => group.First());
-        var itemSuffixById = string.Equals(layout.Version, "6.6", StringComparison.Ordinal)
-            ? ItemEffectSuffixService.Read(workspace).ToDictionary(slot => slot.EffectId)
-            : new Dictionary<int, ItemEffectSuffixSlot>();
+        var itemSuffixById = ItemEffectSuffixService.Read(workspace, layout.Version)
+            .ToDictionary(slot => slot.EffectId);
         var namePool = namePoolProbe.Success && namePoolProbe.FileOffset is { } poolOffset &&
                        namePoolProbe.VirtualAddress is { } poolAddress
             ? new EngineEffectNamePoolInfo
@@ -205,7 +204,7 @@ public sealed class EngineEffectScanService
                 ItemNameSlotOffset = itemNameById.TryGetValue(id, out var locatedItemSlot) ? locatedItemSlot.FileOffset : -1,
                 ItemSuffixByte = itemSuffixById.TryGetValue(id, out var itemSuffix) ? (byte)itemSuffix.TypeCode : null,
                 ItemSuffixLabel = itemSuffixById.TryGetValue(id, out var resolvedItemSuffix)
-                    ? ItemEffectSuffixService.Name(resolvedItemSuffix.TypeCode) : string.Empty,
+                    ? ItemEffectSuffixService.Name(resolvedItemSuffix.TypeCode, layout.Version) : string.Empty,
                 CallSiteDetails = effectCalls == null ? [] : effectCalls.OrderBy(call => call.CallAddress).ToArray(),
                 DerivedCallDetails = rowDerivedCalls == null
                     ? []

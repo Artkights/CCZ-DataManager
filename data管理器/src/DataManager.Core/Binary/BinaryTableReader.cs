@@ -135,6 +135,8 @@ public sealed class BinaryTableReader
         if (definition.Capability == TableCapability.Unavailable || bytes.LongLength < definition.EndOffsetExclusive)
             throw new InvalidDataException($"{definition.DisplayName}：候选文件不满足完整表的读取条件。");
         var codec = _codecs.Get(definition.RecordCodecKey);
+        // Fixed-layout tables do not need a virtual codec dispatch per cell; resolve once.
+        var fixedCodec = codec as FixedRecordCodec;
         var table = new DataTable(definition.DisplayName);
         var textDecodeWarnings = new List<string>();
         table.ExtendedProperties["TextDecodeWarnings"] = textDecodeWarnings;
@@ -163,11 +165,12 @@ public sealed class BinaryTableReader
         }
 
         table.BeginLoadData();
+        // DataTable.Rows.Add copies the supplied values, so the same buffer can be reused per row.
+        var values = new object?[table.Columns.Count];
         for (var rowIndex = 0; rowIndex < definition.RowCount; rowIndex++)
         {
             var rowOffset = checked((int)(definition.DataOffset + (long)rowIndex * definition.RowSize));
             var rowBytes = bytes.AsSpan(rowOffset, definition.RowSize);
-            var values = new object?[table.Columns.Count];
             values[0] = definition.BeginId + rowIndex;
             var columnIndex = 1;
             if (definition.Key == "job-series-attributes")
@@ -189,7 +192,7 @@ public sealed class BinaryTableReader
             {
                 try
                 {
-                    var decoded = codec.Decode(rowBytes, field);
+                    var decoded = fixedCodec != null ? BinaryValueCodec.Decode(rowBytes, field) : codec.Decode(rowBytes, field);
                     if (field.Kind == FieldKind.FixedString && decoded is string text && EncodingService.HasPreservedInvalidBytes(text))
                         textDecodeWarnings.Add($"{definition.DisplayName}（{definition.Key}）ID={definition.BeginId + rowIndex} 字段“{field.Name}”含无效 GBK 字节（文件偏移 0x{rowOffset + field.Offset:X}）；未修改时保留原始字节，编辑该文本须替换损坏字符。");
                     values[columnIndex++] = decoded;

@@ -238,11 +238,13 @@ public sealed partial class BusinessEditorPanel
                 }
                 catch (Exception ex) { Report(ex.Message, true); }
             };
-            _entityRebinders.Add(() =>
+            void RefreshJobSeriesNames()
             {
                 for (var id = 0; id < names.Length; id++) { names[id] = NameOf("job-series", id); checkboxes[id].Text = SeriesName(id); }
                 for (var index = 0; index < draft.Groups.Count; index++) grid.Rows[index].Cells[1].Value = Summary(draft.Groups[index]);
-            });
+            }
+            _entityRebinders.Add(RefreshJobSeriesNames);
+            _jobSeriesNameRefreshers.Add(RefreshJobSeriesNames);
             RefreshRows(draft.SelectedIndex);
             _accessoryDraftRefresh = () => { if (!grid.IsDisposed) RefreshRows(draft.SelectedIndex); };
         }

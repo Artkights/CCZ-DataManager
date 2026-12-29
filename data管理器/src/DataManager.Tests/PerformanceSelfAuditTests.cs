@@ -1,5 +1,6 @@
-using System.Data;
+﻿using System.Data;
 using System.Diagnostics;
+using System.Globalization;
 using System.Reflection;
 using System.Text.Json;
 using DataManager.App;
@@ -35,7 +36,28 @@ internal static class PerformanceSelfAuditTests
         }
         report["DenseBaseline"] = new { Rows = rows, Columns = columns, Capture = Median(captures), RetainedBytes = retained };
 
+        var incrementalDirty = new List<Sample>();
+        var fullDirty = new List<Sample>();
+        var scanMethod = typeof(TableDocument).GetMethod("ComputeDirtyByScan", BindingFlags.Instance | BindingFlags.NonPublic)!;
+        for (var pass = 0; pass < 5; pass++)
+        {
+            var tracked = DenseDocument(rows, columns);
+            tracked.CaptureOriginalValues();
+            tracked.Data.Rows[rows - 1]["数值35"] = 254;
+            incrementalDirty.Add(Measure(() => { _ = tracked.IsDirty; }));
+            fullDirty.Add(Measure(() => { scanMethod.Invoke(tracked, null); }));
+            tracked.Data.Dispose();
+        }
+        report["DirtyCheck"] = new { IncrementalMs = Median(incrementalDirty).Ms, FullScanMs = Median(fullDirty).Ms };
+
         var workspace = new ProjectWorkspace(); workspace.Open(source);
+        var readCache = DataManager.Core.Domain.WorkspaceReadCache.For(workspace);
+        var buildNavigation = typeof(DataManager.Core.Domain.WorkspaceReadCache).GetMethod("BuildNavigationDependencies", BindingFlags.Instance | BindingFlags.NonPublic)!;
+        var navigationKeys = new[] { "items-low", "items-high", "items-extended", "persons", "effect-archive", "strategies" };
+        readCache.GetNavigationDependencies(navigationKeys);
+        var cachedNavigation = MedianOf(() => ((IReadOnlyList<DataManager.Core.Domain.RecordQueryDependency>)readCache.GetNavigationDependencies(navigationKeys)).Count);
+        var legacyNavigation = MedianOf(() => ((IReadOnlyList<DataManager.Core.Domain.RecordQueryDependency>)buildNavigation.Invoke(readCache, [navigationKeys])!).Count);
+        report["NavigationDependencyMicro"] = new { LegacyMs = legacyNavigation, CachedMs = cachedNavigation };
         using (var panel = new BusinessEditorPanel(workspace))
         {
             var options = typeof(BusinessEditorPanel).GetMethod("OptionsFor", BindingFlags.Instance | BindingFlags.NonPublic)!;
@@ -55,6 +77,8 @@ internal static class PerformanceSelfAuditTests
         }
         VerifyBaselineRecovery();
         VerifyReferenceInvalidation();
+        VerifyIncrementalDirtyTracking();
+        VerifyReadMicroBenchmarks(report);
         report["Source"] = Path.GetFullPath(source);
         report["Runtime"] = Environment.Version.ToString();
         Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(output))!);
@@ -127,6 +151,160 @@ internal static class PerformanceSelfAuditTests
         documents.Clear(); cache.Prune(documents.Values);
         TestSupport.Assert(Read().Count == 1 && Read()[0].Id == 255, "移除项目后仍残留旧引用");
         first.Data.Dispose(); second.Data.Dispose();
+    }
+
+    private static void VerifyReadMicroBenchmarks(Dictionary<string, object> report)
+    {
+        // Name-column resolution: old code scanned every field for every row, new code resolves
+        // one DataColumn per document. Measure both implementations on the same wide table.
+        const int rows = 1000, columns = 200;
+        var table = new DataTable();
+        table.Columns.Add("ID", typeof(int));
+        var names = new List<string>(columns + 1);
+        for (var index = 0; index < columns; index++) { table.Columns.Add("数值" + index, typeof(int)); names.Add("数值" + index); }
+        table.Columns.Add("名称", typeof(string)); names.Add("名称");
+        table.BeginLoadData();
+        for (var row = 0; row < rows; row++)
+        {
+            var values = new object[columns + 2]; values[0] = row;
+            for (var column = 1; column <= columns; column++) values[column] = row % 251;
+            values[columns + 1] = "名称" + row;
+            table.Rows.Add(values);
+        }
+        table.EndLoadData();
+        var nameColumn = table.Columns["名称"]!;
+        var legacyName = MedianOf(() =>
+        {
+            long sum = 0;
+            foreach (DataRow row in table.Rows)
+            {
+                var field = names.Find(name => name is "名称" or "战役名称" or "策略名称");
+                if (field != null) sum += Convert.ToString(row[field], CultureInfo.InvariantCulture)?.Length ?? 0;
+            }
+            return sum;
+        });
+        var cachedName = MedianOf(() =>
+        {
+            long sum = 0;
+            foreach (DataRow row in table.Rows) sum += Convert.ToString(row[nameColumn], CultureInfo.InvariantCulture)?.Length ?? 0;
+            return sum;
+        });
+
+        // Permission rows: old render located each row with DataRowCollection.IndexOf (O(n²)).
+        const int permissionRows = 1500;
+        var permission = new DataTable(); permission.Columns.Add("ID", typeof(int));
+        for (var index = 0; index < permissionRows; index++) permission.Rows.Add(index);
+        var legacyPermission = MedianOf(() =>
+        {
+            long sum = 0;
+            foreach (DataRow row in permission.Rows) sum += permission.Rows.IndexOf(row);
+            return sum;
+        });
+        var indexedPermission = MedianOf(() =>
+        {
+            long sum = 0;
+            for (var index = 0; index < permission.Rows.Count; index++) sum += index;
+            return sum;
+        });
+
+        // ID directories: old code formatted to string and parsed back per row.
+        var ids = Enumerable.Range(0, 200_000).ToArray();
+        var legacyIds = MedianOf(() =>
+        {
+            long sum = 0;
+            foreach (var value in ids)
+                if (int.TryParse(Convert.ToString(value, CultureInfo.InvariantCulture), NumberStyles.Integer, CultureInfo.InvariantCulture, out var id)) sum += id;
+            return sum;
+        });
+        var typedIds = MedianOf(() => { long sum = 0; foreach (var value in ids) sum += value; return sum; });
+
+        // Equipment summary: the legacy code re-scanned all job rows for every allowed item;
+        // the new code builds one id->name map per equipment column.
+        const int growthRows = 600, jobRows = 1200;
+        var growth = new DataTable(); growth.Columns.Add("ID", typeof(int)); growth.Columns.Add("可装备", typeof(int));
+        for (var index = 0; index < growthRows; index++) growth.Rows.Add(index, index % 3 == 0 ? 0 : 1);
+        var jobs = new DataTable(); jobs.Columns.Add("ID", typeof(int)); jobs.Columns.Add("名称", typeof(string));
+        for (var index = 0; index < jobRows; index++) jobs.Rows.Add(index, "兵种" + index);
+        var legacySummary = MedianOf(() =>
+        {
+            var allowed = growth.Rows.Cast<DataRow>()
+                .Where(row => Convert.ToInt32(row["可装备"], CultureInfo.InvariantCulture) != 0)
+                .Select(row =>
+                {
+                    var id = Convert.ToInt32(row["ID"], CultureInfo.InvariantCulture);
+                    var name = jobs.Rows.Cast<DataRow>()
+                        .FirstOrDefault(job => Convert.ToInt32(job["ID"], CultureInfo.InvariantCulture) == id)?["名称"];
+                    return name == null ? $"ID={id}" : $"ID={id} {name}";
+                }).ToArray();
+            return string.Join("、", allowed).Length;
+        });
+        var jobNames = jobs.Rows.Cast<DataRow>()
+            .GroupBy(row => Convert.ToInt32(row["ID"], CultureInfo.InvariantCulture))
+            .ToDictionary(group => group.Key, group => group.First()["名称"]);
+        var cachedSummary = MedianOf(() =>
+        {
+            var allowed = growth.Rows.Cast<DataRow>()
+                .Where(row => Convert.ToInt32(row["可装备"], CultureInfo.InvariantCulture) != 0)
+                .Select(row =>
+                {
+                    var id = Convert.ToInt32(row["ID"], CultureInfo.InvariantCulture);
+                    var name = jobNames.GetValueOrDefault(id);
+                    return name == null ? $"ID={id}" : $"ID={id} {name}";
+                }).ToArray();
+            return string.Join("、", allowed).Length;
+        });
+        growth.Dispose(); jobs.Dispose();
+
+        report["ReadMicro"] = new
+        {
+            NameLookupLegacyMs = legacyName,
+            NameLookupCachedMs = cachedName,
+            PermissionLookupLegacyMs = legacyPermission,
+            PermissionLookupIndexedMs = indexedPermission,
+            IdDirectoryLegacyMs = legacyIds,
+            IdDirectoryTypedMs = typedIds,
+            EquipmentSummaryLegacyMs = legacySummary,
+            EquipmentSummaryCachedMs = cachedSummary
+        };
+        table.Dispose(); permission.Dispose();
+    }
+
+    private static double MedianOf(Func<long> action)
+    {
+        var samples = new List<double>();
+        action();
+        for (var index = 0; index < 5; index++)
+        {
+            var watch = Stopwatch.StartNew(); action(); watch.Stop();
+            samples.Add(watch.Elapsed.TotalMilliseconds);
+        }
+        samples.Sort();
+        return samples[samples.Count / 2];
+    }
+
+    private static void VerifyIncrementalDirtyTracking()
+    {
+        var document = DenseDocument(5, 3);
+        document.CaptureOriginalValues();
+        TestSupport.Assert(!document.IsDirty, "新捕获基线不应被判脏");
+        document.Data.Rows[2]["数值1"] = 123;
+        TestSupport.Assert(document.IsDirty, "单格修改未判脏");
+        var changes = document.EnumerateChanges().ToArray();
+        TestSupport.Assert(changes.Length == 1 && changes[0].RowIndex == 2 && changes[0].Field.Name == "数值1",
+            "增量变更未精确到单格");
+        document.Data.Rows[2]["数值1"] = 2;
+        TestSupport.Assert(!document.IsDirty && !document.EnumerateChanges().Any(), "改回原值后仍保留脏状态");
+        document.Data.Rows[1]["数值0"] = 99;
+        document.Data.Rows[3]["数值2"] = 98;
+        TestSupport.Assert(document.EnumerateChanges().Select(change => change.RowIndex).OrderBy(index => index)
+            .SequenceEqual(new[] { 1, 3 }), "多行增量变更定位错误");
+        document.Data.RejectChanges();
+        TestSupport.Assert(!document.IsDirty && !document.EnumerateChanges().Any(), "拒绝修改后未恢复干净状态");
+        document.Data.Rows[1]["数值1"] = 77;
+        document.Data.Rows.Add(9, 1, 2, 3);
+        TestSupport.Assert(document.IsDirty && document.EnumerateChanges().Any(change => change.RowIndex == 5),
+            "新增行未触发全表兜底或遗漏新增记录");
+        document.Data.Dispose();
     }
 
     private static TableDocument DenseDocument(int rows, int columns)

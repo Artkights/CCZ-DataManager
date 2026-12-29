@@ -39,6 +39,7 @@ public static class UiSceneRegistry
         {
             1162240 => "6.4",
             1213440 => "6.5",
+            1145856 => "6.4",
             1153024 => "6.6",
             _ => dialogCount >= 41 ? "6.6" : "6.5"
         };

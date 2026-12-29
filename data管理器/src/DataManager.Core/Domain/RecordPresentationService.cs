@@ -8,7 +8,10 @@ namespace DataManager.Core.Domain;
 /// <summary>A read-only snapshot of one real record, independent of a filtered display position.</summary>
 public sealed record RecordPresentation(int Id, string Name, string SearchText)
 {
-    public string Display => $"{Id.ToString(CultureInfo.InvariantCulture)}：{(string.IsNullOrWhiteSpace(Name) ? "未命名" : Name)}";
+    private string? _display;
+
+    public string Display => _display ??=
+        $"{Id.ToString(CultureInfo.InvariantCulture)}：{(string.IsNullOrWhiteSpace(Name) ? "未命名" : Name)}";
 
     public bool Matches(string? query) => string.IsNullOrWhiteSpace(query) ||
         Display.Contains(query.Trim(), StringComparison.OrdinalIgnoreCase);
@@ -25,10 +28,33 @@ public sealed class RecordPresentationService(ProjectWorkspace workspace)
          "鹿砦", "村庄", "兵营", "民居", "宝物库", "水池", "火", "船", "祭坛", "地下"];
     public static IReadOnlyList<string> TerrainNames { get; } = Array.AsReadOnly(Terrains);
     private readonly Dictionary<string, Dictionary<int, DataRow>> _rows = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<TableDocument, DataColumn?> _nameColumns = new();
     private Dictionary<int, string>? _growthNames;
+    private Dictionary<int, string>? _equipmentNames;
 
     public IReadOnlyList<RecordPresentation> GetTableRecords(TableDocument document)
-        => Rows(document).Select(row => Present(document, row)).OrderBy(record => record.Id).ToArray();
+    {
+        if (!document.Data.Columns.Contains("ID")) return [];
+        var idColumn = document.Data.Columns["ID"]!;
+        var rows = document.Data.Rows.Cast<DataRow>().Where(row => row.RowState != DataRowState.Deleted).ToArray();
+        // Build the shared row directory from the same materialized rows so later name lookups
+        // hit O(1) entries instead of re-enumerating the table a second time.
+        if (!_rows.TryGetValue(document.Definition.Key, out var directory))
+            _rows[document.Definition.Key] = directory =
+                rows.GroupBy(row => Id(row, idColumn)).ToDictionary(group => group.Key, group => group.First());
+        var result = new RecordPresentation[rows.Length];
+        for (var index = 0; index < rows.Length; index++)
+        {
+            var row = rows[index];
+            var id = Id(row, idColumn);
+            var name = GetTableRowName(document, id);
+            var record = new RecordPresentation(id, name, string.Empty);
+            result[index] = record with { SearchText = record.Display };
+        }
+        for (var index = 1; index < result.Length; index++)
+            if (result[index].Id < result[index - 1].Id) return result.OrderBy(record => record.Id).ToArray();
+        return result;
+    }
 
     public IReadOnlyList<RecordPresentation> GetBusinessRecords(BusinessPageKind kind)
     {
@@ -87,11 +113,23 @@ public sealed class RecordPresentationService(ProjectWorkspace workspace)
         }
         if (key == "job-series-accessory-groups") return "辅助装备分组数据";
         if (key == EquipmentTypeCatalogService.DisplayTableKey)
-            return new EquipmentTypeCatalogService().Read(workspace).FirstOrDefault(type => type.GroupIndex == id)?.Name ?? "装备类型显示槽";
+        {
+            _equipmentNames ??= new EquipmentTypeCatalogService().Read(workspace)
+                .ToDictionary(item => item.GroupIndex, item => item.Name);
+            return _equipmentNames.GetValueOrDefault(id, "装备类型显示槽");
+        }
         if (key.StartsWith("item-effect-names", StringComparison.Ordinal)) return "宝物特效名称池";
         // Only physical name fields take precedence. A previously derived 名称 can describe the wrong axis.
-        var nameField = document.Definition.Fields.FirstOrDefault(field => field.Name is "名称" or "战役名称" or "策略名称");
-        if (nameField != null && row.Table.Columns.Contains(nameField.Name)) return Text(row[nameField.Name]);
+        // Cache the resolved name column per document: otherwise this scans every field for every
+        // row, which is O(rows × fields) when building navigation for wide tables.
+        if (!_nameColumns.TryGetValue(document, out var nameColumn))
+        {
+            var nameField = document.Definition.Fields.FirstOrDefault(field => field.Name is "名称" or "战役名称" or "策略名称");
+            nameColumn = nameField != null && row.Table.Columns.Contains(nameField.Name)
+                ? row.Table.Columns[nameField.Name] : null;
+            _nameColumns[document] = nameColumn;
+        }
+        if (nameColumn != null) return Text(row[nameColumn]);
         if (document.Definition.ParentKey is { Length: > 0 } parent) return NameIn(parent, id, visiting);
         return "记录";
     }
@@ -121,6 +159,7 @@ public sealed class RecordPresentationService(ProjectWorkspace workspace)
     private static IEnumerable<DataRow> Rows(TableDocument document)
         => document.Data.Columns.Contains("ID") ? document.Data.Rows.Cast<DataRow>().Where(row => row.RowState != DataRowState.Deleted) : [];
     private static int Id(DataRow row) => Convert.ToInt32(row["ID"], CultureInfo.InvariantCulture);
+    private static int Id(DataRow row, DataColumn idColumn) => Convert.ToInt32(row[idColumn], CultureInfo.InvariantCulture);
     private static string Text(object? value) => value == DBNull.Value ? string.Empty : Convert.ToString(value, CultureInfo.InvariantCulture) ?? string.Empty;
     private static int? Integer(DataRow row, string column) => row.Table.Columns.Contains(column) &&
         int.TryParse(Text(row[column]), NumberStyles.Integer, CultureInfo.InvariantCulture, out var value) ? value : null;

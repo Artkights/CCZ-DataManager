@@ -82,7 +82,7 @@ public sealed partial class BusinessEditorPanel
             }
             if (fieldName is "装备特效号" or "宝物类型")
             {
-                dependencies.Add(new("item-effect-names-low")); dependencies.Add(new("item-effect-names-high"));
+                dependencies.Add(new("item-effect-names-low")); dependencies.Add(new("item-effect-names-high")); dependencies.Add(new("item-effect-names-ext"));
                 dependencies.Add(new("item-effect-names-66")); dependencies.Add(new("$external"));
             }
             if (key == "strategies" && IsLearningField(fieldName))

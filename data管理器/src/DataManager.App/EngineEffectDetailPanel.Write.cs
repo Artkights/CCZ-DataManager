@@ -1,3 +1,4 @@
+﻿using DataManager.Core.Domain;
 using DataManager.Core.Models;
 using DataManager.Core.Scanner;
 
@@ -15,7 +16,8 @@ public sealed partial class EngineEffectDetailPanel
         return new EngineEffectWriteService().BuildPreview(_workspace, _report, new EngineEffectWriteRequest
         {
             EffectId = _row.EffectId, NewName = _pendingName, NewSuffix = _pendingSuffix,
-            NewDescription = _pendingDescription, CallEdits = _pendingCalls.Values.ToArray(),
+            NewItemSuffix = _pendingItemSuffix, NewDescription = _pendingDescription,
+            CallEdits = _pendingCalls.Values.ToArray(),
             DeferEquipmentFfGuard = deferEquipmentFfGuard
         }, allowWorkspaceDirty);
     }
@@ -41,6 +43,7 @@ public sealed partial class EngineEffectDetailPanel
             EffectId = _row.EffectId,
             NewName = _pendingName,
             NewSuffix = _pendingSuffix,
+            NewItemSuffix = _pendingItemSuffix,
             NewDescription = _pendingDescription,
             CallEdits = _pendingCalls.Values.ToArray()
         };
@@ -89,9 +92,14 @@ public sealed partial class EngineEffectDetailPanel
         if (_pendingSuffix is { } suffix && suffix != 0)
         {
             var version = _report?.EngineVersion ?? _suffixVersion;
-            warnings.Add($"后缀改为 0x{suffix:X2}（{EngineEffectSuffixLabels.Name(version, suffix)}）。");
+            warnings.Add($"个人/兵种后缀改为 0x{suffix:X2}（{EngineEffectSuffixLabels.Name(version, suffix)}）。");
             if (EngineEffectSuffixLabels.IsPatchExtension(version, suffix))
                 warnings.Add("0x0F 是 6.6xKF 补丁后缀（1=攻击、2=策略、3=ALL），不属于三基底通用后缀表。");
+        }
+        if (_pendingItemSuffix is { } itemSuffix)
+        {
+            var version = _report?.EngineVersion ?? _suffixVersion;
+            warnings.Add($"宝物后缀类型改为 0x{itemSuffix:X2}（{ItemEffectSuffixService.Name(itemSuffix, version)}）。");
         }
         foreach (var edit in _pendingCalls.Values)
         {

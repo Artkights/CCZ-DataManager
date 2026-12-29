@@ -29,6 +29,8 @@ public sealed partial class MainForm
     internal void UndoDraftForSmokeTest() => DraftUndo();
     internal DataManager.Core.Models.SaveResult SavePendingForSmokeTest() => CommitPendingEdits();
     internal DataGridView PhysicalGridForSmokeTest => _grid;
+    internal Button CopyButtonForSmokeTest => _copyButton;
+    internal Button NumberButtonForSmokeTest => _numberButton;
     internal void ShowPhysicalTableForSmokeTest(string tableKey)
     {
         var choice = _tableSelector.Items.Cast<TableChoice>().Single(choice => choice.Key == tableKey);
@@ -56,6 +58,18 @@ public sealed partial class MainForm
         return result;
     }
 
+    internal PageWideCsvExport ExportPageWideCsvForSmokeTest(BusinessPageKind kind, string path)
+        => new PageWideCsvService(_workspace).Export(kind, path);
+
+    internal CsvBundleImportResult ImportPageWideCsvForSmokeTest(BusinessPageKind kind, string path)
+    {
+        var result = new PageWideCsvService(_workspace).Import(kind, path);
+        RefreshBusinessSelection();
+        RefreshQueryNavigation();
+        RefreshDirtyState();
+        return result;
+    }
+
     private static BusinessPageKind? GetBusinessKind(string? key) => key switch
     {
         "人物" => BusinessPageKind.Persons,
@@ -73,6 +87,8 @@ public sealed partial class MainForm
         using var timing = RuntimeTiming.Measure("MainForm.ShowBusinessView");
         ActivateBusinessEditor(kind);
         _businessKind = kind;
+        _copyButton.Visible = kind != BusinessPageKind.ExtendData;
+        _numberButton.Visible = kind == BusinessPageKind.Persons;
         _currentDocument = null;
         _historyFilter.Visible = false;
         // Establish the detail schema once, then navigate/bind the selected real ID.

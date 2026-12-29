@@ -28,6 +28,7 @@ public sealed partial class MainForm
         _engineSubTabs.Visible = false;
         _constantPanel.Visible = false;
         _engineItemAssignments.Visible = false;
+        _engineSelectorAssignments.Visible = false;
         _engineJobAssignments.Visible = false;
         _enginePersonAssignments.Visible = false;
         _engineFilterHost.Visible = false;
@@ -65,10 +66,15 @@ public sealed partial class MainForm
         _suppressFormulaSelection = true;
         try
         {
-            _entityList.Items.Clear();
-            foreach (var definition in EngineBattleFormulaService.Definitions)
-                _entityList.Items.Add(new BattleFormulaChoice(
-                    definition.Id, definition.Category, definition.DisplayName));
+            _entityList.BeginUpdate();
+            try
+            {
+                _entityList.Items.Clear();
+                foreach (var definition in EngineBattleFormulaService.Definitions)
+                    _entityList.Items.Add(new BattleFormulaChoice(
+                        definition.Id, definition.Category, definition.DisplayName));
+            }
+            finally { _entityList.EndUpdate(); }
         }
         finally { _suppressFormulaSelection = false; }
     }

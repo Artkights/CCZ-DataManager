@@ -70,7 +70,7 @@ public sealed class MigrationService
                 continue;
             }
             // These native pools/groups are compared by their dedicated parsers below.
-            if (key is "effect-names" or "item-effect-names-low" or "item-effect-names-high" or "item-effect-names-66" or "job-series-accessory-groups") continue;
+            if (key is "effect-names" or "item-effect-names-low" or "item-effect-names-high" or "item-effect-names-ext" or "item-effect-names-66" or "job-series-accessory-groups") continue;
             var sourceHas = source.Documents.TryGetValue(key, out var sourceDocument);
             var targetHas = targetDocuments.TryGetValue(key, out var targetDocument);
             if (!sourceHas || sourceDocument == null)

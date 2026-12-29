@@ -208,7 +208,7 @@ public sealed class EngineAssignmentPanel : UserControl
         var grid = new AssignmentGrid { Dock = DockStyle.Fill, ReadOnly = true, AllowUserToAddRows = false, AllowUserToDeleteRows = false,
             AllowUserToResizeRows = false, RowHeadersVisible = false, MultiSelect = false, SelectionMode = DataGridViewSelectionMode.FullRowSelect,
             BackgroundColor = Color.White, BorderStyle = BorderStyle.FixedSingle, AutoSizeColumnsMode = DataGridViewAutoSizeColumnsMode.Fill };
-        foreach (var column in new[] { ("特效号", 12f, 58), ("特效名", 22f, 130), ("特效值", 20f, 165), ("特效说明", 46f, 160) })
+        foreach (var column in new[] { ("特效行号", 12f, 58), ("特效名", 22f, 130), ("特效值", 20f, 165), ("特效说明", 46f, 160) })
             grid.Columns.Add(new DataGridViewTextBoxColumn { HeaderText = column.Item1, Name = column.Item1, FillWeight = column.Item2,
                 MinimumWidth = column.Item3, SortMode = DataGridViewColumnSortMode.NotSortable });
         grid.Columns[2].DefaultCellStyle.WrapMode = DataGridViewTriState.True;
@@ -231,7 +231,7 @@ public sealed class EngineAssignmentPanel : UserControl
 
 public sealed record EngineAssignmentDisplayRow(string SelectionKey, string Key, string Number, string Name, string Value,
     string Description, string Details, bool Selectable, bool Full = false, int? Slot = null, int? NumericValue = null,
-    bool CanEditValue = true, string ReadOnlyReason = "");
+    bool CanEditValue = true, string ReadOnlyReason = "", string SelectorText = "", string BindingType = "", string SearchText = "");
 public sealed class EngineAssignmentRowEventArgs(EngineAssignmentDisplayRow row) : EventArgs { public EngineAssignmentDisplayRow Row { get; } = row; }
 
 internal sealed class EngineAssignmentValueDialog : Form

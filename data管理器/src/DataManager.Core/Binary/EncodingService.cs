@@ -4,15 +4,22 @@ namespace DataManager.Core.Binary;
 
 public static class EncodingService
 {
+    private static readonly Encoding StrictGameEncoding;
+    private static readonly Encoding PreservedGameEncoding;
+
     static EncodingService()
     {
         Encoding.RegisterProvider(CodePagesEncodingProvider.Instance);
+        // Build the converters inside the static constructor so the code-page provider is
+        // registered first. Encoding.GetEncoding with custom fallbacks returns a fresh instance
+        // per call; these stateless converters are reused instead of rebuilt for every text cell.
+        StrictGameEncoding =
+            Encoding.GetEncoding(936, EncoderFallback.ExceptionFallback, DecoderFallback.ExceptionFallback);
+        PreservedGameEncoding =
+            Encoding.GetEncoding(936, EncoderFallback.ExceptionFallback, new PreservedByteFallback());
     }
 
-    public static Encoding GameEncoding
-    {
-        get => Encoding.GetEncoding(936, EncoderFallback.ExceptionFallback, DecoderFallback.ExceptionFallback);
-    }
+    public static Encoding GameEncoding => StrictGameEncoding;
 
     public static string DecodeFixedString(ReadOnlySpan<byte> bytes)
     {
@@ -34,8 +41,7 @@ public static class EncodingService
         try { return GameEncoding.GetString(bytes); }
         catch (DecoderFallbackException)
         {
-            var lossless = Encoding.GetEncoding(936, EncoderFallback.ExceptionFallback, new PreservedByteFallback());
-            return lossless.GetString(bytes);
+            return PreservedGameEncoding.GetString(bytes);
         }
     }
 

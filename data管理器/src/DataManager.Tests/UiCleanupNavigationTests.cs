@@ -28,10 +28,18 @@ internal static class UiCleanupNavigationTests
             TestSupport.Assert(form.ModuleTabsForSmokeTest.TabPages.Cast<TabPage>()
                 .Single(page => Equals(page.Tag, "__resources")).Text == "图片设定", "资源页签没有更名为图片设定");
             CheckSinglePage(form.BusinessEditorForSmokeTest, form.WorkspaceForSmokeTest.ActiveProfile.ProfileId == "ccz-6.6");
+            TestSupport.Assert(form.NumberButtonForSmokeTest.Visible && form.NumberButtonForSmokeTest.Text == "人物编号",
+                "人物业务页没有显示人物编号管理入口");
+            using (var remap = new PersonIdRemapDialog(form.WorkspaceForSmokeTest, 0))
+                TestSupport.Assert(remap.Text == "人物编号管理" && remap.Controls.Count > 0,
+                    "人物编号管理对话框无法创建");
             form.SelectModuleForSmokeTest("兵种系");
             var series = form.BusinessEditorForSmokeTest;
+            TestSupport.Assert(!form.NumberButtonForSmokeTest.Visible, "非人物业务页仍显示人物编号管理入口");
             TestSupport.Assert(series.DetailTabs.TabPages.Cast<TabPage>().Select(page => page.Text).SequenceEqual(["兵种属性", "辅助分组"]),
                 "兵种系没有合并属性与地形页");
+            TestSupport.Assert(form.CopyButtonForSmokeTest.Visible && form.CopyButtonForSmokeTest.Text == "复制",
+                "兵种系业务页没有显示复制功能入口");
             var terrain = Descendants(series).Single(control => control.Name == "JobSeriesTerrain");
             TestSupport.Assert(Descendants(terrain).OfType<NumericUpDown>().Count() == 60 &&
                 !Descendants(terrain).OfType<DataGridView>().Any(), "地形发挥与消耗没有使用统一数值编辑器");

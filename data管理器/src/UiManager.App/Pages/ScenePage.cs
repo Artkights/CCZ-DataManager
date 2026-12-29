@@ -59,6 +59,7 @@ public sealed class ScenePage : UserControl, IUiPage
     private bool _syncingReference;
     private bool _skipTitleLabelPatch;
     private Control? _propertiesPanel;
+    private bool _layoutDirty;
     private LaidOutNode? _selectedNode;
 
     public ScenePage(UiWorkspace workspace)
@@ -94,7 +95,7 @@ public sealed class ScenePage : UserControl, IUiPage
                 else
                     SceneLayoutStore.SetRect(_scene.Id, node.Node.Key,
                         new SceneRect(rect.X, rect.Y, rect.Width, rect.Height), rotation, flipX, flipY);
-                SceneLayoutStore.Save();
+                SceneLayoutStore.Save(); _layoutDirty = true;
                 applied = true;
             }
 
@@ -141,7 +142,8 @@ public sealed class ScenePage : UserControl, IUiPage
     /// <summary>跳转到「标题与菜单」页并搜索该标题（标题类节点）。</summary>
     public Action<string>? TitleRequested { get; set; }
     public Control View { get; }
-    public bool HasChanges => _session.HasChanges;
+    public bool HasChanges => _session.HasChanges || _layoutDirty;
+    public bool HasLayoutChanges => _layoutDirty;
     public int ChangeCount => _session.ChangeCount;
 
     private static UiHintDocument? LoadHints(string profile)
@@ -883,7 +885,7 @@ public sealed class ScenePage : UserControl, IUiPage
                     node.Node.RotationDeg, node.Node.FlipX, node.Node.FlipY);
                 node.Node.Rect = rect;
             }
-            SceneLayoutStore.Save();
+            SceneLayoutStore.Save(); _layoutDirty = true;
             if (node.Node.Movable) _skipTitleLabelPatch = false;
             return true;
         }
@@ -981,7 +983,7 @@ public sealed class ScenePage : UserControl, IUiPage
         grid.GapY = (int)_ggapy.Value;
 
         SceneLayoutStore.SetGrid(_scene.Id, node.Key, grid);
-        SceneLayoutStore.Save();
+        SceneLayoutStore.Save(); _layoutDirty = true;
         _canvas.InvalidateCompose();
         _status.Text = $"{node.Key} 图鉴网格 {grid.Cols}×{grid.Rows} · 单元 {grid.CellW}×{grid.CellH} · " +
                        $"间距 {grid.GapX}/{grid.GapY}（预览布局，不改 EXE）";
@@ -1003,7 +1005,7 @@ public sealed class ScenePage : UserControl, IUiPage
         double scale = (double)_nscale.Value / 100.0;
         double opacity = (double)_nopacity.Value / 100.0;
         SceneLayoutStore.SetImageDisplay(_scene.Id, node.Key, scale, fit, opacity);
-        SceneLayoutStore.Save();
+        SceneLayoutStore.Save(); _layoutDirty = true;
         node.Scale = scale;
         node.Fit = fit;
         node.Opacity = opacity;
@@ -1310,6 +1312,7 @@ public sealed class ScenePage : UserControl, IUiPage
         var labels = scene.Nodes
             .Where(n => n.Key.StartsWith("S01.artlabel.", StringComparison.OrdinalIgnoreCase))
             .OrderBy(n => n.Key, StringComparer.OrdinalIgnoreCase)
+            .Take(4)
             .ToArray();
         if (labels.Length != 4) return;
 

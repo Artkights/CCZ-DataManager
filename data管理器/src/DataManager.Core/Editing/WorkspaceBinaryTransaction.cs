@@ -13,7 +13,8 @@ public sealed record WorkspaceBinaryCandidate(string FilePath, byte[] BeforeByte
 public sealed class WorkspaceBinaryTransaction
 {
     public SaveResult Commit(ProjectWorkspace workspace, string summary,
-        IReadOnlyList<WorkspaceBinaryCandidate> candidates, Action? verify = null)
+        IReadOnlyList<WorkspaceBinaryCandidate> candidates, Action? verify = null,
+        IReadOnlyList<WorkspaceBinaryCandidate>? extraFiles = null)
     {
         ArgumentNullException.ThrowIfNull(workspace);
         if (string.IsNullOrWhiteSpace(workspace.RootPath))
@@ -24,10 +25,13 @@ public sealed class WorkspaceBinaryTransaction
             return new SaveResult(false, 0, 0, 0, null, ["存在未保存的数据草稿，请先保存或撤销草稿，再写入专用二进制数据。"]);
 
         var changes = new List<(WorkspaceBinaryCandidate Candidate, FileByteChange Change)>();
+        var allCandidates = candidates.Concat(extraFiles ?? []).ToArray();
+        var extraPaths = (extraFiles ?? []).Select(candidate => Path.GetFullPath(candidate.FilePath))
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
         try
         {
             var seenPaths = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-            foreach (var candidate in candidates)
+            foreach (var candidate in allCandidates)
             {
                 var path = ValidatePath(workspace.RootPath, candidate.FilePath);
                 if (!seenPaths.Add(path)) throw new InvalidOperationException($"同一文件不能有多个候选：{path}");
@@ -35,8 +39,15 @@ public sealed class WorkspaceBinaryTransaction
                 var baselines = workspace.Documents.Values
                     .Where(document => Path.GetFullPath(document.FilePath).Equals(path, StringComparison.OrdinalIgnoreCase))
                     .Select(document => document.OriginalFileHash).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
-                if (baselines.Length != 1 || !beforeHash.Equals(baselines[0], StringComparison.OrdinalIgnoreCase))
+                if (baselines.Length == 1)
+                {
+                    if (!beforeHash.Equals(baselines[0], StringComparison.OrdinalIgnoreCase))
+                        throw new IOException($"工作区基线冲突：{Path.GetFileName(path)} 已被工具外修改，请重新打开项目。");
+                }
+                else if (baselines.Length != 0 || !extraPaths.Contains(path))
+                {
                     throw new IOException($"工作区基线冲突：{Path.GetFileName(path)} 已被工具外修改，请重新打开项目。");
+                }
                 VerifyHash(path, beforeHash);
                 var afterHash = HashService.Sha256(candidate.AfterBytes);
                 if (beforeHash.Equals(afterHash, StringComparison.OrdinalIgnoreCase)) continue;

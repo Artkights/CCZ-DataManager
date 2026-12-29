@@ -129,8 +129,18 @@ public sealed partial class MainForm
         _gridBudget.Visible = false;
         _historyFilter.Visible = false;
         _quickLookup.Visible = false;
-        _entityList.Items.Clear();
-        _tableSelector.Items.Clear();
+        _entityList.BeginUpdate();
+        _tableSelector.BeginUpdate();
+        try
+        {
+            _entityList.Items.Clear();
+            _tableSelector.Items.Clear();
+        }
+        finally
+        {
+            _tableSelector.EndUpdate();
+            _entityList.EndUpdate();
+        }
         _tableSelector.Enabled = false;
         if (_navigationSplit != null) _navigationSplit.Panel1Collapsed = true;
         _rangeHost.Visible = true;

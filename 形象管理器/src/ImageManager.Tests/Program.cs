@@ -86,6 +86,18 @@ internal static class Program
             Console.WriteLine($"结果：通过 {_passed}，失败 {_failed}，跳过 {_skipped}。");
             return _failed == 0 ? 0 : 1;
         }
+        if (args.Contains("--portrait-frame", StringComparer.Ordinal))
+        {
+            Run("头像框合成与格式矩阵", PortraitFrameTests.Run);
+            Console.WriteLine($"结果：通过 {_passed}，失败 {_failed}，跳过 {_skipped}。");
+            return _failed == 0 ? 0 : 1;
+        }
+        if (args.FirstOrDefault() == "--portrait-frame-real" && args.Length >= 2)
+        {
+            Run("真实6.5基底头像框写入与撤回", () => PortraitFrameTests.RunReal(Path.GetFullPath(args[1])));
+            Console.WriteLine($"结果：通过 {_passed}，失败 {_failed}，跳过 {_skipped}。");
+            return _failed == 0 ? 0 : 1;
+        }
         if (args.Contains("--image-import-core", StringComparer.Ordinal))
         {
             Run("多格式首帧解码与目标规格事务", ImageImportSourceDecoderTests.Run);
@@ -93,6 +105,7 @@ internal static class Program
             Run("素材准备、指纹、事务与像素编辑边界", ImageImportPreparationTests.Run);
             Run("R/S 外部素材宽松导入与物理范围", RsFileImportTests.Run);
             Run("普通图、头像、图标与DLL素材转换", RasterFileImportTests.Run);
+            Run("头像框合成与格式矩阵", PortraitFrameTests.Run);
             Console.WriteLine($"结果：通过 {_passed}，失败 {_failed}，跳过 {_skipped}。");
             return _failed == 0 ? 0 : 1;
         }
@@ -162,6 +175,7 @@ internal static class Program
         Run("素材准备、指纹、事务与像素编辑边界", ImageImportPreparationTests.Run);
         Run("R/S 外部素材宽松导入与物理范围", RsFileImportTests.Run);
         Run("普通图、头像、图标与DLL素材转换", RasterFileImportTests.Run);
+        Run("头像框合成与格式矩阵", PortraitFrameTests.Run);
         Run("统一导入映射、候选预览与异步失效", ImageImportDialogTests.Run);
         Run("E5 解析与增删替换", TestE5Rebuild);
         Run("R 无清单参考图 40 帧归一化", TestRAtlasRoundTrip);

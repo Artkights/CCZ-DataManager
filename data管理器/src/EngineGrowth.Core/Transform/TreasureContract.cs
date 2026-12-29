@@ -38,7 +38,7 @@ public static class TreasureContract
         {
             if (!section.IsExecutable) continue;
             int start = checked((int)section.RawPointer);
-            int end = start + checked((int)section.RawSize);
+            int end = start + checked((int)section.MappedSize);
             for (int i = start; i <= end - pattern.Length; i++)
                 if (game.Exe.Bytes.AsSpan(i, pattern.Length).SequenceEqual(pattern)) count++;
         }

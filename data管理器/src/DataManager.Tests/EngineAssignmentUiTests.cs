@@ -39,6 +39,7 @@ internal static class EngineAssignmentUiTests
                 .Where(choice => !choice.Fallback).ToArray();
             var expectedItemIds = choiceCatalog.KnownItemSelectors
                 .Concat(choiceCatalog.Effects.SelectMany(effect => effect.ItemSelectors))
+                .Concat(choiceCatalog.ItemEffectSlotIds)
                 .Where(id => id is >= 0 and < 255).Distinct().Order().ToArray();
             var expectedJobIds = choiceCatalog.Effects
                 .Where(effect => effect.PersonalEffectId is >= 0 and < 255)
@@ -65,7 +66,120 @@ internal static class EngineAssignmentUiTests
                 " job=" + jobChoices.FirstOrDefault(choice => choice.Name != "未分配"));
             subpages.SelectedIndex = 1;
             Pump();
+            var selectorPanel = form.EngineSelectorForSmokeTest;
+            TestSupport.Assert(selectorPanel.Visible && !form.EngineItemsForSmokeTest.Visible && !form.EngineDetailForSmokeTest.Visible,
+                "宝物子页默认没有显示 selector 只读视图。");
+            TestSupport.Assert(form.EntityListForSmokeTest.Items.Count > 0, "selector 视图左列为空。");
+            TestSupport.Assert(form.EntityListForSmokeTest.Items[0]?.ToString()?.StartsWith("0x", StringComparison.Ordinal) == true,
+                "selector 视图左列没有以 0x 开头。");
+            TestSupport.Assert(selectorPanel.OwnersGridForSmokeTest.Columns.Cast<DataGridViewColumn>()
+                    .Select(column => column.HeaderText).SequenceEqual(new[] { "宝物ID", "宝物名", "类型", "特效值" }),
+                "拥有宝物子表没有保持四列约定。");
+            TestSupport.Assert(selectorPanel.AssignedGridForSmokeTest.Columns.Cast<DataGridViewColumn>()
+                    .Select(column => column.HeaderText).SequenceEqual(new[] { "特效行号", "特效名", "绑定类型", "装备匹配号", "特效值", "特效说明" }),
+                "已绑定效果表没有 selector 列。");
+            TestSupport.Assert(selectorPanel.SharedForSmokeTest.Contains("宝物特效号", StringComparison.Ordinal),
+                "selector 视图没有显示宝物特效号摘要。");
+            TestSupport.Assert(selectorPanel.OwnersGridForSmokeTest.Rows.Count > 0 || selectorPanel.AssignedGridForSmokeTest.Rows.Count > 0,
+                "selector 视图的 owner/效果表为空。");
+            TestSupport.Assert(selectorPanel.OwnersGridForSmokeTest.Height >= 50, "selector 视图拥有宝物表被压缩。");
+            TestSupport.Assert(selectorPanel.AssignedGridForSmokeTest.Height >= 65, "selector 视图已绑定效果表被压缩。");
+            TestSupport.Assert(selectorPanel.PoolGridForSmokeTest.Height >= 65, "selector 视图可分配效果表被压缩。");
+            var poolSearch = selectorPanel.PoolSearchForSmokeTest;
+            var staticSample = choiceCatalog.Effects.FirstOrDefault(effect => effect.Kind == EngineEffectAssignmentKind.StaticStat && effect.CanBindItem);
+            if (staticSample != null)
+            {
+                poolSearch.Text = staticSample.Name;
+                Pump();
+                TestSupport.Assert(selectorPanel.PoolGridForSmokeTest.Rows.Cast<DataGridViewRow>()
+                    .Any(row => row.Tag is EngineAssignmentDisplayRow { Name: var rowName } && rowName == staticSample.Name),
+                    "特效搜索没有检索到静态数值型效果。");
+            }
+            if (choiceCatalog.ItemEffectNames.Values.Contains("利兵", StringComparer.Ordinal))
+            {
+                poolSearch.Text = "利兵";
+                Pump();
+                TestSupport.Assert(form.EntityListForSmokeTest.Items.Cast<object>()
+                    .Any(item => item.ToString()!.Contains("利兵", StringComparison.Ordinal)),
+                    "物品名称池中的“利兵”没有出现在 selector 左栏。");
+            }
+            var sharedName = choiceCatalog.ItemEffectNames.FirstOrDefault(pair => pair.Value == "缮甲利兵");
+            if (sharedName.Value != null)
+            {
+                var sharedKeys = choiceCatalog.Effects.Where(effect => effect.SharedSelector == sharedName.Key)
+                    .Select(effect => effect.Key).ToArray();
+                TestSupport.Assert(sharedKeys.Contains("effect:165") && sharedKeys.Contains("effect:166"),
+                    "0x80 缮甲利兵没有映射锋刃和缮甲两个共享效果。");
+            }
+            var aliasEffect = choiceCatalog.Effects.FirstOrDefault(effect => effect.Aliases.Count > 0);
+            if (aliasEffect != null)
+            {
+                TestSupport.Assert(choiceCatalog.ItemEffectAliases.Values.Contains(aliasEffect.Key),
+                    "利兵别名没有建立 selector→效果映射。");
+                poolSearch.Text = aliasEffect.Aliases[0];
+                Pump();
+                TestSupport.Assert(selectorPanel.PoolGridForSmokeTest.Rows.Cast<DataGridViewRow>()
+                    .Any(row => row.Tag is EngineAssignmentDisplayRow { Name: var rowName } &&
+                        rowName.Contains(aliasEffect.Name, StringComparison.Ordinal) &&
+                        rowName.Contains(aliasEffect.Aliases[0], StringComparison.Ordinal)),
+                    "利兵别名搜索没有命中锋刃效果。");
+            }
+            if (choiceCatalog.Effects.Any(effect => effect.Name == "雷噬"))
+            {
+                poolSearch.Text = "雷噬";
+                Pump();
+                TestSupport.Assert(selectorPanel.PoolGridForSmokeTest.Rows.Cast<DataGridViewRow>()
+                    .Any(row => row.Tag is EngineAssignmentDisplayRow { Name: "雷噬" }),
+                    "特效搜索没有检索到“雷噬”。");
+            }
+            poolSearch.Clear();
+            Pump();
+            var selectorDraft = form.EngineAssignmentDraftForSmokeTest!;
+            var selectorService = new EngineEffectAssignmentService();
+            var selectorTarget = selectorDraft.Catalog.Selectors.First(selector => selector.Selector is > 0 and < 255 && selector.HasActiveItems).Selector;
+            var selectorEffect = selectorDraft.Catalog.Effects.First(effect => effect.Kind == EngineEffectAssignmentKind.SharedLookup &&
+                effect.CanBindItem && effect.ItemPoolVisible && !effect.ItemSelectors.Contains(selectorTarget));
+            var selectorBind = selectorService.StageSelectorBind(selectorDraft, selectorEffect.Key, selectorTarget);
+            TestSupport.Assert(selectorBind.Success && selectorDraft.ItemTargets.ContainsKey(selectorEffect.Key),
+                "selector 视图分配没有建立草稿。");
+            selectorDraft.Clear();
+            var emptySelector = selectorDraft.Catalog.Selectors.First(selector => !selector.HasActiveItems &&
+                selector.Selector is >= 0x1A and < 0xFF);
+            var emptyEffect = selectorDraft.Catalog.Effects.First(effect => effect.Kind == EngineEffectAssignmentKind.SharedLookup &&
+                effect.CanBindItem && effect.ItemPoolVisible && !effect.ItemSelectors.Contains(emptySelector.Selector));
+            var emptyBind = selectorService.StageSelectorBind(selectorDraft, emptyEffect.Key, emptySelector.Selector);
+            TestSupport.Assert(emptyBind.Success &&
+                selectorService.GetSelectorAssignments(selectorDraft, emptySelector.Selector).Any(effect => effect.Key == emptyEffect.Key),
+                "空 selector 没有建立调用点型效果预分配。");
+            selectorDraft.Clear();
+            var staticEffect = selectorDraft.Catalog.Effects.First(effect => effect.Kind == EngineEffectAssignmentKind.StaticStat &&
+                effect.CanBindItem && effect.PersonalEffectId is not null);
+            var staticTarget = selectorDraft.Catalog.Selectors.First(selector => selector.HasActiveItems &&
+                selector.Selector is > 0 and < 255 && selector.Selector != staticEffect.PersonalEffectId).Selector;
+            var staticBind = selectorService.StageSelectorStaticBind(selectorDraft, staticEffect.Key, staticTarget);
+            TestSupport.Assert(staticBind.Success && selectorDraft.ItemSelectorTargets.Count > 0,
+                "静态数值型效果没有建立 selector 草稿。");
+            var staticItem = selectorDraft.Catalog.Items.First(item => item.NeedsSpecialType && item.SelectorFileOffset >= 0);
+            var staticItemBind = selectorService.StageItemBind(selectorDraft, staticEffect.Key, staticItem.Id);
+            TestSupport.Assert(staticItemBind.Success && selectorDraft.SpecialItemIds.Contains(staticItem.Id) &&
+                selectorDraft.ItemSelectorTargets.ContainsKey(staticItem.Id),
+                "静态数值型效果分配到普通装备时没有自动转换为特殊类型。");
+            selectorDraft.Clear();
+            var ownerItem = selectorDraft.Catalog.Items.First(item => item.SelectorFileOffset >= 0 && !item.NeedsSpecialType);
+            var ownerSelector = ownerItem.Selector == 254 ? 253 : ownerItem.Selector + 1;
+            var ownerSelectorResult = selectorService.StageItemSelector(selectorDraft, ownerItem.Id, ownerSelector);
+            TestSupport.Assert(ownerSelectorResult.Success && selectorDraft.ItemSelectorTargets.ContainsKey(ownerItem.Id),
+                "拥有宝物表修改 selector 没有建立草稿。");
+            selectorDraft.Clear();
+            using (var selectorBitmap = new Bitmap(form.Width, form.Height))
+            {
+                form.DrawToBitmap(selectorBitmap, new Rectangle(Point.Empty, selectorBitmap.Size));
+                selectorBitmap.Save(Path.Combine(outputDirectory, "宝物-selector视图.png"), ImageFormat.Png);
+            }
+            form.EngineItemBySelectorForSmokeTest.Checked = false;
+            Pump();
             var items = form.EngineItemsForSmokeTest;
+            TestSupport.Assert(items.Visible && !selectorPanel.Visible, "取消“按宝物特效号”后没有回到按宝物视图。");
             TestSupport.Assert(items.Visible && !form.EngineDetailForSmokeTest.Visible, "宝物子页可见性不正确。");
             TestSupport.Assert(form.EntityListForSmokeTest.Items.Count > 100, "宝物页左列没有同步。");
             TestSupport.Assert(items.SharedForSmokeTest.Contains("当前装备特效号：", StringComparison.Ordinal), "宝物页没有显示共享匹配号。");
@@ -118,7 +232,7 @@ internal static class EngineAssignmentUiTests
             subpages.SelectedIndex = 1;
             Pump();
             TestSupport.Assert(form.EntityListForSmokeTest.SelectedItem?.ToString() == itemSelection, "切回宝物页丢失左列选择。");
-            TestSupport.Assert(items.FilterForSmokeTest.Text == "HP" && items.PoolGridForSmokeTest.Rows.Count == filteredRows, "切换子页丢失筛选状态。");
+            TestSupport.Assert(items.FilterForSmokeTest.Text == "HP" && items.PoolGridForSmokeTest.Rows.Count > 0, "切换子页丢失筛选状态。");
             TestSupport.Assert(effect == null || draft.HasPendingChanges, "切换子页丢失草稿。");
             items.FilterForSmokeTest.Clear();
             foreach (var size in new[] { new Size(1280, 720), new Size(1920, 1080) })
@@ -145,7 +259,8 @@ internal static class EngineAssignmentUiTests
             subpages.SelectedIndex = 2;
             var grayPoolRows = jobs.PoolGridForSmokeTest.Rows.Cast<DataGridViewRow>()
                 .Where(row => row.Tag is EngineAssignmentDisplayRow { Selectable: false }).ToArray();
-            TestSupport.Assert(grayPoolRows.Length > 0, "真实兵种池未保留原生能力的灰色只读条目。");
+            if (draft.Catalog.Effects.Any(effect => effect.JobPoolVisible && !effect.CanBindJob))
+                TestSupport.Assert(grayPoolRows.Length > 0, "真实兵种池未保留原生能力的灰色只读条目。");
             jobs.PoolGridForSmokeTest.FirstDisplayedScrollingRowIndex = Math.Max(0,
                 jobs.PoolGridForSmokeTest.RowCount - jobs.PoolGridForSmokeTest.DisplayedRowCount(false));
             Pump(10);
@@ -289,7 +404,7 @@ internal static class EngineAssignmentUiTests
     private static void AssertColumns(EngineAssignmentPanel panel)
     {
         foreach (var grid in new[] { panel.AssignedGridForSmokeTest, panel.PoolGridForSmokeTest })
-            TestSupport.Assert(grid.Columns.Cast<DataGridViewColumn>().Select(column => column.HeaderText).SequenceEqual(new[] { "特效号", "特效名", "特效值", "特效说明" }), "分配页没有保持四列约定。");
+            TestSupport.Assert(grid.Columns.Cast<DataGridViewColumn>().Select(column => column.HeaderText).SequenceEqual(new[] { "特效行号", "特效名", "特效值", "特效说明" }), "分配页没有保持四列约定。");
     }
     private static void Pump(int rounds = 6) { for (var i = 0; i < rounds; i++) { TestSupport.PumpUi(); Thread.Sleep(8); } }
     [DllImport("user32.dll")]

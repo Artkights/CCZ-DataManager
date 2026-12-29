@@ -1460,6 +1460,27 @@
       ]
     },
     {
+      "key": "item-effect-names-ext",
+      "displayName": "装备特效名称池（80-FE，扩展）",
+      "file": "Ekd5.exe",
+      "offset": 645536,
+      "rows": 127,
+      "rowSize": 16,
+      "beginId": 128,
+      "module": "宝物",
+      "capability": "ReadOnly",
+      "capabilityEvidence": "6.4/6.5 扩展固定 16 字节名称池（0x80-0xFE），由 EffectNamePoolService 读取；0xFF 保留为空。",
+      "fields": [
+        {
+          "name": "名称",
+          "offset": 0,
+          "size": 16,
+          "kind": "FixedString",
+          "policy": "ReadOnly"
+        }
+      ]
+    },
+    {
       "key": "finishing-moves",
       "displayName": "必杀",
       "file": "Data.e5",

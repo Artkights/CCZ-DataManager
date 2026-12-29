@@ -165,8 +165,8 @@ internal static class ManagedGrowthLayout
         foreach (var section in pe.Sections.Where(s => s.IsExecutable))
         {
             var decoder = Decoder.Create(32, new ByteArrayCodeReader(pe.Bytes,
-                (int)section.RawPointer, (int)section.RawSize), section.VirtualAddress, DecoderOptions.None);
-            ulong end = (ulong)section.VirtualAddress + section.RawSize;
+                (int)section.RawPointer, (int)section.MappedSize), section.VirtualAddress, DecoderOptions.None);
+            ulong end = (ulong)section.VirtualAddress + section.MappedSize;
             while (decoder.IP < end)
             {
                 var instruction = decoder.Decode();

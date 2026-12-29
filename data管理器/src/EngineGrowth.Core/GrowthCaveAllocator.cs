@@ -18,7 +18,7 @@ public static class GrowthCaveAllocator
         foreach (var section in pe.Sections.Where(s => s.IsExecutable))
         {
             int start = pe.VaToOffset(section.VirtualAddress);
-            int length = (int)Math.Min(section.RawSize, (uint)(pe.Bytes.Length - start));
+            int length = (int)Math.Min(section.MappedSize, (uint)(pe.Bytes.Length - start));
             for (int i = 0; i + 5 <= length; i++)
             {
                 if (!pe.Bytes.AsSpan(start + i, 5).SequenceEqual("TIER1"u8)) continue;
@@ -38,7 +38,7 @@ public static class GrowthCaveAllocator
             if (item.Length <= 0 || !pe.TryVaToOffset(item.Address, out int start) ||
                 start < 0 || item.Length > pe.Bytes.Length - start ||
                 !pe.SectionOf(item.Address).IsExecutable ||
-                (ulong)item.Address + (uint)item.Length > (ulong)pe.SectionOf(item.Address).VirtualAddress + pe.SectionOf(item.Address).RawSize)
+                (ulong)item.Address + (uint)item.Length > (ulong)pe.SectionOf(item.Address).VirtualAddress + pe.SectionOf(item.Address).MappedSize)
                 throw new InvalidDataException($"{item.Owner}记录的代码洞无效，停止写入。");
         }
         for (int i = 0; i < reserved.Count; i++)
@@ -62,14 +62,14 @@ public static class GrowthCaveAllocator
         for (int i = 0; i + 4 <= pe.Bytes.Length; i++)
         {
             uint value = BitConverter.ToUInt32(pe.Bytes, i);
-            if (sections.Any(s => value >= s.VirtualAddress && value < (ulong)s.VirtualAddress + s.RawSize)) absolute.Add(value);
+            if (sections.Any(s => value >= s.VirtualAddress && value < (ulong)s.VirtualAddress + s.MappedSize)) absolute.Add(value);
         }
         var targets = new List<uint>();
         foreach (var section in sections)
         {
             var decoder = Decoder.Create(32, new ByteArrayCodeReader(pe.Bytes,
-                (int)section.RawPointer, (int)section.RawSize), section.VirtualAddress, DecoderOptions.None);
-            ulong end = (ulong)section.VirtualAddress + section.RawSize;
+                (int)section.RawPointer, (int)section.MappedSize), section.VirtualAddress, DecoderOptions.None);
+            ulong end = (ulong)section.VirtualAddress + section.MappedSize;
             while (decoder.IP < end)
             {
                 var ins = decoder.Decode();
@@ -91,7 +91,8 @@ public static class GrowthCaveAllocator
         foreach (var section in sections)
         {
             int start = (int)section.RawPointer;
-            int count = Math.Min((int)section.RawSize, pe.Bytes.Length - start);
+            if (section.RawSize > (ulong)section.MappedSize + 0x1000) continue;
+            int count = Math.Min((int)section.MappedSize, pe.Bytes.Length - start);
             int i = 0;
             while (i < count)
             {

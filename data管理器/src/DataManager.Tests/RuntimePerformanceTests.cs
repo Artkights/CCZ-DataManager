@@ -14,6 +14,54 @@ namespace DataManager.Tests;
 /// <summary>The identical harness runs against the frozen release and candidate; selection uses one UI event.</summary>
 internal static class RuntimePerformanceTests
 {
+    public static void FirstPages(string root)
+    {
+        using var form = new MainForm(false) { ShowInTaskbar = false, StartPosition = FormStartPosition.Manual,
+            Location = new(-32000, -32000), Size = new(1280, 800) };
+        form.Show();
+        Ready();
+        void Measure(string name, Action select)
+        {
+            var watch = Stopwatch.StartNew();
+            select();
+            var selected = watch.ElapsedMilliseconds;
+            Ready();
+            Console.WriteLine($"{name}\t{selected}\t{watch.ElapsedMilliseconds}");
+        }
+        var open = Stopwatch.StartNew();
+        root = DataManager.Core.Binary.ProjectRootLocator.Resolve(root);
+        RangeManager.App.RangeSaveTransaction.Recover(root);
+        var report = form.WorkspaceForSmokeTest.Open(root);
+        var apply = typeof(MainForm).GetMethod("ApplyOpenedProject", BindingFlags.NonPublic | BindingFlags.Instance)!;
+        Console.WriteLine($"项目扫描和读表\t{open.ElapsedMilliseconds}\t{open.ElapsedMilliseconds}");
+        Measure("人物", () => apply.Invoke(form, [report, root]));
+        Console.WriteLine($"项目及人物\t{open.ElapsedMilliseconds}\t{open.ElapsedMilliseconds}");
+        var modules = form.ModuleTabsForSmokeTest;
+        var table = (ComboBox)typeof(MainForm).GetField("_tableSelector", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(form)!;
+        foreach (TabPage page in modules.TabPages)
+        {
+            var name = page.Text;
+            if (modules.SelectedTab != page) Measure(name, () => modules.SelectedTab = page);
+            TestSupport.Assert(modules.SelectedTab == page, "未进入 " + name);
+            if (page.Tag is not string key || key.StartsWith("__", StringComparison.Ordinal)) continue;
+            var tabs = form.BusinessEditorForSmokeTest.DetailTabs;
+            if (tabs.Visible)
+            {
+                foreach (TabPage tab in tabs.TabPages)
+                    if (tabs.SelectedTab != tab) Measure(name + "/" + tab.Text, () => tabs.SelectedTab = tab);
+            }
+            if (!table.Enabled) continue;
+            for (var i = 1; i < table.Items.Count; i++)
+            {
+                var index = i;
+                Measure(name + "/" + table.GetItemText(table.Items[i]), () => table.SelectedIndex = index);
+                TestSupport.Assert(table.SelectedIndex == index, "表未切换 " + name);
+            }
+        }
+        TestSupport.Assert(!form.WorkspaceForSmokeTest.IsDirty, "只读切页出现草稿");
+        Console.WriteLine("FIRST_PAGES_OK");
+    }
+
     private sealed record Sample(int Cycle, string Scenario, double SelectMs, double ReadyMs);
     private sealed record Memory(int Cycle, long PrivateBytes, long ManagedBytes, int Gdi, int User);
 

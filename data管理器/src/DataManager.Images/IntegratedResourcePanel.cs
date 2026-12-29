@@ -15,7 +15,7 @@ public sealed class IntegratedResourcePanel : UserControl
     private string _category = "R";
     private Func<string, IReadOnlySet<int>?>? _usedIdsProvider;
     private Func<IReadOnlyList<SImageAssignmentReference>?>? _sAssignmentReferencesProvider;
-    private readonly TextBox _search = new() { Width = 260, PlaceholderText = "输入编号或名称筛选资源" };
+    private readonly TextBox _search = new() { Width = 260, PlaceholderText = "编号或名称 · Ctrl+F 搜索 · Esc 清空" };
     private readonly Label _diagnostic = new() { AutoSize = true };
     private readonly Panel _content = new() { Dock = DockStyle.Fill };
     private readonly Dictionary<string, CachedPage> _pages = new(StringComparer.OrdinalIgnoreCase);
@@ -204,10 +204,10 @@ public sealed class IntegratedResourcePanel : UserControl
             "Resource:Pmap.e5" or "Pmap.e5" => "Resource:Mmap.e5",
             _ => category
         };
-        _search.PlaceholderText = category == "S" ? "人物名 / 人物:7 / S:1 / Unit:242 / 阵营" : "输入编号或名称筛选资源";
+        _search.PlaceholderText = category == "S" ? "人物名 / 人物:7 / S:1 / Unit:242 / 阵营" : "编号或名称 · Ctrl+F 搜索 · Esc 清空";
         _search.AccessibleDescription = category == "S"
             ? "人物名和人物编号按当前草稿检索；S:1是人物紧凑S编号，Unit:242或S_242是物理图号。可用空格组合筛选。"
-            : "输入编号或名称筛选资源";
+            : "编号或名称 · Ctrl+F 搜索 · Esc 清空";
         if (_project == null) { _category = category; return; }
         // Effective visibility already resumes the current gallery. Repeated
         // category notifications must not reselect/restart its focused preview.
@@ -244,6 +244,7 @@ public sealed class IntegratedResourcePanel : UserControl
         {
             "R" => ImagePageCapabilities.CharacterRs,
             "S" => ImagePageCapabilities.CharacterS,
+            "Face" => ImagePageCapabilities.Standard | ImagePageCapabilities.PortraitFrame,
             "Item" => ImagePageCapabilities.ItemIcon,
             "Animation" or "LargeAnimation" or "SmallAnimation" => ImagePageCapabilities.Standard | ImagePageCapabilities.Play,
             _ => ImagePageCapabilities.Standard
@@ -322,8 +323,27 @@ public sealed class IntegratedResourcePanel : UserControl
         finally { _restoringSearch = false; }
     }
 
+    public bool SearchFocused => _search.Focused;
+
     public bool ExecuteShortcut(Keys keys)
     {
+        if (keys == (Keys.Control | Keys.F))
+        {
+            _search.Focus();
+            _search.SelectAll();
+            return true;
+        }
+        if (_search.Focused)
+        {
+            if (keys == Keys.Escape)
+            {
+                if (_search.TextLength > 0) _search.Clear();
+                else _page?.FocusGallery();
+                return true;
+            }
+            if (keys == Keys.Enter) { _page?.FocusGallery(); return true; }
+            return false;
+        }
         return _page?.ExecuteShortcut(keys) == true;
     }
 

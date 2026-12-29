@@ -63,8 +63,23 @@ public sealed class EffectNamePoolService
             return slots;
         }
         return Is66(workspace)
-                ? ReadFixed(workspace, 0x1A, 0xE6, ItemFixedOffset66, "装备特效名称", "6.6 Ekd5.exe +0x9D9A0，230 个 16 字节槽")
+                ? ReadFixed66(workspace)
                 : ReadLegacyItems(workspace);
+    }
+
+    /// <summary>
+    /// The 6.6 item pool geometry is profile-driven so derivative engines whose
+    /// name pool moved (and the 山贼/复刻 6.6 family with different sentinel names)
+    /// still read and rename the same physical slots.
+    /// </summary>
+    private static IReadOnlyList<EffectNameSlot> ReadFixed66(ProjectWorkspace workspace)
+    {
+        var definition = workspace.Definitions.FirstOrDefault(table => table.Key == "item-effect-names-66");
+        var beginId = definition is { RowCount: > 0 } ? definition.BeginId : 0x1A;
+        var count = definition is { RowCount: > 0 } ? definition.RowCount : 0xE6;
+        var offset = definition is { DataOffset: > 0 } ? definition.DataOffset : ItemFixedOffset66;
+        var evidence = definition?.CapabilityEvidence ?? "6.6 Ekd5.exe +0x9D9A0，230 个 16 字节槽";
+        return ReadFixed(workspace, beginId, count, offset, "装备特效名称", evidence);
     }
 
     public IReadOnlyDictionary<int, string> BuildLookup(ProjectWorkspace workspace, EffectNameChannel channel)
@@ -137,6 +152,17 @@ public sealed class EffectNamePoolService
                     false,
                     "6.5 Ekd5.exe GBK 变长名称池；物理表只读，保留槽尾/分隔符"));
             }
+        }
+
+        // 6.4/6.5 extended fixed-slot item effect pool (0x80-0xFE).
+        // The native name lookup is routed to file 0x9D9A0 for normalized
+        // ids >= 0x66; keep the same 16-byte fixed-slot format as 6.6 so the
+        // existing editor can read the extension without moving legacy slots.
+        var extension = workspace.Definitions.FirstOrDefault(item => item.Key.Equals("item-effect-names-ext", StringComparison.OrdinalIgnoreCase));
+        if (extension is { RowCount: > 0, RowSize: 16, DataOffset: >= 0 })
+        {
+            result.AddRange(ReadFixed(workspace, 0x80, extension.RowCount, extension.DataOffset,
+                "装备特效名称（扩展）", "6.4/6.5 扩展固定 16 字节名称池 0x80-0xFE", false));
         }
         return result;
     }
@@ -229,12 +255,15 @@ public sealed class EffectNamePoolService
     private static void ValidateFixedItemPool66(ProjectWorkspace workspace, byte[] current)
     {
         if (!Is66(workspace)) throw new InvalidOperationException("固定装备特效名称槽仅适用于 6.6。");
-        var end = checked((int)ItemFixedOffset66 + 230 * FixedSlotSize);
+        var definition = workspace.Definitions.FirstOrDefault(table => table.Key == "item-effect-names-66");
+        var count = definition is { RowCount: > 0 } ? definition.RowCount : 0xE6;
+        var offset = definition is { DataOffset: > 0 } ? definition.DataOffset : ItemFixedOffset66;
+        var end = checked((int)offset + count * FixedSlotSize);
         if (current.Length < end) throw new InvalidDataException("6.6 装备特效名称池越界。");
         var snapshots = new List<byte[]> { current };
         snapshots.AddRange(workspace.Documents.Values.Where(document => Path.GetFileName(document.FilePath).Equals("Ekd5.exe", StringComparison.OrdinalIgnoreCase))
             .Select(document => document.OriginalFileBytes).Take(1));
-        if (snapshots.Any(HasFixedItemSentinels)) return;
+        if (snapshots.Any(bytes => HasFixedItemSentinels(bytes, offset, count))) return;
 
         // Names are user editable. Reconstruct a prior checked snapshot from our
         // own saved deltas so renaming the sentinel slots never locks the pool.
@@ -252,16 +281,16 @@ public sealed class EffectNamePoolService
                 foreach (var chunk in file.Chunks) chunk.OldBytes.CopyTo(prior, checked((int)chunk.Offset));
                 if (!HashService.Sha256(prior).Equals(file.BeforeHash, StringComparison.OrdinalIgnoreCase))
                     throw new InvalidDataException("名称池历史快照 SHA-256 不一致。");
-                if (HasFixedItemSentinels(prior)) return;
+                if (HasFixedItemSentinels(prior, offset, count)) return;
             }
         }
 
         // A mod may already have custom sentinel names before first opening.
         // Require structural proof across the entire fixed-slot pool in that case.
         var nonEmpty = 0;
-        for (var index = 0; index < 230; index++)
+        for (var index = 0; index < count; index++)
         {
-            var bytes = current.AsSpan(checked((int)ItemFixedOffset66 + index * FixedSlotSize), FixedSlotSize);
+            var bytes = current.AsSpan(checked((int)offset + index * FixedSlotSize), FixedSlotSize);
             var terminator = bytes.IndexOf((byte)0);
             if (terminator < 0) throw new InvalidDataException($"6.6 名称槽 {index} 缺少结束字节，哨兵与结构均未通过。");
             if (terminator == 0) continue;
@@ -272,10 +301,20 @@ public sealed class EffectNamePoolService
         if (nonEmpty < 40) throw new InvalidDataException("6.6 装备特效名称池哨兵不匹配，且有效名称槽不足以确认结构。");
     }
 
-    private static bool HasFixedItemSentinels(byte[] bytes)
-        => new[] { (0, "恢复HP和状态"), (28, "引导攻击"), (56, "回复周围HP状态"), (72, "策略连击") }
-            .All(item => bytes.Length >= ItemFixedOffset66 + (long)(item.Item1 + 1) * FixedSlotSize &&
-                EncodingService.DecodeFixedString(bytes.AsSpan(checked((int)ItemFixedOffset66 + item.Item1 * FixedSlotSize), FixedSlotSize)) == item.Item2);
+    private static bool HasFixedItemSentinels(byte[] bytes, long offset, int count)
+    {
+        // The official 6.6 pool and the common 山贼/复刻 6.6 derivative use
+        // different first slots; both are valid fixed-slot pools of the same
+        // geometry. Matching either set proves the table, not just the names.
+        var candidates = new[]
+        {
+            new[] { (Index: 0, Name: "恢复HP和状态"), (Index: 28, Name: "引导攻击"), (Index: 56, Name: "回复周围HP状态"), (Index: 72, Name: "策略连击") },
+            new[] { (Index: 0, Name: "横戈跃马"), (Index: 1, Name: "深谋远虑"), (Index: 28, Name: "引导攻击"), (Index: 72, Name: "策略连击") }
+        };
+        return candidates.Any(group => group.All(item => item.Index < count &&
+            bytes.Length >= offset + (long)(item.Index + 1) * FixedSlotSize &&
+            EncodingService.DecodeFixedString(bytes.AsSpan(checked((int)(offset + item.Index * FixedSlotSize)), FixedSlotSize)) == item.Name));
+    }
 
     private static int CountChangedBytes(byte[] before, byte[] after)
         => before.Zip(after).Count(pair => pair.First != pair.Second);

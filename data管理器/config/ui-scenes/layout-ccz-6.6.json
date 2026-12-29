@@ -3,8 +3,8 @@
   "note": "仅预览布局：对话框外框位置与变换、图鉴网格超参数；图片层不保存。",
   "overrides": {
     "S01|S01.artlabel.1": {
-      "x": 25,
-      "y": 251,
+      "x": 0,
+      "y": 534,
       "cx": 264,
       "cy": 66,
       "rotationDeg": 0,
@@ -33,8 +33,8 @@
       "grid": null
     },
     "S01|S01.artlabel.2": {
-      "x": 205,
-      "y": 102,
+      "x": 228,
+      "y": 534,
       "cx": 264,
       "cy": 66,
       "rotationDeg": 0,
@@ -48,8 +48,8 @@
       "grid": null
     },
     "S01|S01.artlabel.3": {
-      "x": 210,
-      "y": 393,
+      "x": 435,
+      "y": 534,
       "cx": 264,
       "cy": 66,
       "rotationDeg": 0,
@@ -63,10 +63,10 @@
       "grid": null
     },
     "S01|S01.artlabel.4": {
-      "x": 0,
-      "y": 0,
-      "cx": null,
-      "cy": null,
+      "x": 654,
+      "y": 534,
+      "cx": 264,
+      "cy": 66,
       "rotationDeg": 0,
       "flipX": false,
       "flipY": false,
@@ -74,7 +74,7 @@
       "fit": null,
       "opacity": null,
       "hasPlacement": false,
-      "hasRect": false,
+      "hasRect": true,
       "grid": null
     }
   }

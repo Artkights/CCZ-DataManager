@@ -49,7 +49,7 @@ public sealed partial class BusinessEditorPanel
                     .Select(name => new RecordQueryDependency(table, name)))
                     .Concat(EquipmentNameDependencies).Concat(ReadCache.GetNavigationDependencies(["job-series"]))
                     .Concat([new RecordQueryDependency("$external"), new("item-effect-names-low"),
-                        new("item-effect-names-high"), new("item-effect-names-66")]).ToArray()
+                        new("item-effect-names-high"), new("item-effect-names-ext"), new("item-effect-names-66")]).ToArray()
             });
         static IReadOnlyList<string> Number(int? number) => number.HasValue ? [number.Value.ToString(CultureInfo.InvariantCulture)] : [];
         if (Has("宝物类型") && Has("装备特效号"))

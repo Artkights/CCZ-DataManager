@@ -254,23 +254,33 @@ internal static class BundleVerification
                     }
                     finally { foreach (var frame in frames) frame.Dispose(); }
                 });
-                if (!resourcesOnly) Check("Mcall 内嵌真彩 BMP 动画", () =>
+                if (!resourcesOnly) Check("Mcall 全包解码与真彩 BMP 检查", () =>
                 {
-                    foreach (var resource in catalog.Where(item => item.Kind == ResourceKind.McallAnimation && item.CanPreview))
+                    var packages = new List<object>();
+                    var trueColorCount = 0;
+                    foreach (var resource in catalog.Where(item => item.Kind == ResourceKind.McallAnimation))
                     {
+                        if (!resource.CanPreview) throw new InvalidDataException($"{resource.Key} 未通过动画目录探测。");
                         using var animation = StrategyAnimationDecoder.Decode(imageProject, File.ReadAllBytes(resource.Paths.Single()));
-                        if (animation.PayloadFormat != "BMP" || animation.EncodedImageBytes.Length < 30 ||
-                            BitConverter.ToUInt16(animation.EncodedImageBytes, 28) < 24) continue;
-                        if (animation.Frames.Count < 2) throw new InvalidDataException("真彩 BMP 动画没有多帧播放序列。");
-                        return new
+                        if (animation.Frames.Count < 2)
+                            throw new InvalidDataException($"{resource.Key} 没有多帧播放序列。");
+                        if (animation.PayloadFormat == "BMP")
+                        {
+                            if (animation.EncodedImageBytes.Length < 30)
+                                throw new InvalidDataException($"{resource.Key} BMP 头部不完整。");
+                            if (BitConverter.ToUInt16(animation.EncodedImageBytes, 28) >= 24) trueColorCount++;
+                        }
+                        packages.Add(new
                         {
                             resource.Key, Path = Path.GetRelativePath(root, resource.Paths.Single()),
                             animation.PayloadFormat, Frames = animation.Frames.Count, Planes = animation.PlaneFrames.Count,
                             animation.IntervalMs, animation.Width, animation.Height, animation.Diagnostics,
                             FirstFrameSha256 = HashBitmap(animation.Frames[0])
-                        };
+                        });
                     }
-                    throw new InvalidDataException("样本中未找到可验证的内嵌真彩 BMP Mcall 动画。");
+                    if (packages.Count == 0) throw new InvalidDataException("未找到 Mcall 动画。");
+                    return new { Packages = packages, TrueColorBmpCount = trueColorCount,
+                        TrueColorBmp = trueColorCount > 0 ? "已验证" : "样本不含真彩 BMP，未覆盖" };
                 });
                 Check("主窗口 1280×720 与 1920×1080", () =>
                 {

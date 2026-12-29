@@ -163,8 +163,9 @@ public sealed partial class BusinessEditorPanel
                 !TryConvertInt(ReadFieldValue(document, match.Index, definition), out var number)) continue;
             if (key is "items-low" or "items-high" or "items-extended")
             {
-                var category = ItemTypeService.Resolve(document, match.Index).Category;
-                if (category == ItemCategory.Accessory && name == "装备特效值" ||
+                var itemType = ItemTypeService.Resolve(document, match.Index);
+                var category = itemType.Category;
+                if (category == ItemCategory.Accessory && name == (itemType.Layout.EffectValueOffset == 0x16 ? "初始能力" : "装备特效值") ||
                     category == ItemCategory.Consumable && name == "能力成长") return [];
             }
             if (GetFlags(key, name) is { } flags)

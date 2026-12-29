@@ -20,6 +20,66 @@ internal static class Program
         using var historyScope = DataManager.Core.History.ProjectHistoryPaths.UseBaseDirectory(testHistoryRoot);
         try
         {
+            if (args.FirstOrDefault() == "--level-bind") { AccessoryAlignmentTests.RunLevelBind(args[1]); return 0; }
+            if (args.FirstOrDefault() == "--item-roundtrip")
+            {
+                ProfileWriteTests.CheckItemRoundTrip(Path.GetFullPath(args[1]));
+                return 0;
+            }
+            if (args.FirstOrDefault() == "--first-pages")
+            {
+                RuntimePerformanceTests.FirstPages(Path.GetFullPath(args[1]));
+                return 0;
+            }
+            if (args.FirstOrDefault() == "--layout-audit" && args.Length == 3)
+            {
+                var workspace = new DataManager.Core.Editing.ProjectWorkspace();
+                workspace.Open(Path.GetFullPath(args[1]));
+                File.WriteAllText(args[2], System.Text.Json.JsonSerializer.Serialize(new
+                {
+                    workspace.ActiveProfile.VariantId,
+                    Tables = workspace.Definitions.Select(d => new {
+                        d.Key, d.FileName, d.DataOffset, d.RowCount, d.RowSize, d.BeginId, d.RecordCodecKey,
+                        Capability = d.Capability.ToString(), Loaded = workspace.Documents.ContainsKey(d.Key),
+                        Fields = d.Fields.Select(f => new { f.Name, f.Offset, f.Size, Policy = f.Policy.ToString(), Kind = f.Kind.ToString() })
+                    })
+                }, new System.Text.Json.JsonSerializerOptions { WriteIndented = true }));
+                return 0;
+            }
+            if (args.FirstOrDefault() == "--startup-audit")
+            {
+                var clock = System.Diagnostics.Stopwatch.StartNew();
+                using var form = new DataManager.App.MainForm(false) { ShowInTaskbar = false,
+                    StartPosition = FormStartPosition.Manual, Location = new(-32000, -32000) };
+                var ctor = clock.ElapsedMilliseconds;
+                form.Show();
+                Application.DoEvents();
+                var shown = clock.ElapsedMilliseconds;
+                form.LoadProjectForSmokeTest(Path.GetFullPath(args[1]));
+                Application.DoEvents();
+                var loaded = clock.ElapsedMilliseconds;
+                var tabs = (TabControl)typeof(DataManager.App.MainForm).GetField("_moduleTabs",
+                    System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!.GetValue(form)!;
+                var editor = typeof(DataManager.App.MainForm).GetField("_terrainEditor",
+                    System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!;
+                TestSupport.Assert(editor.GetValue(form) == null, "地形编辑器提前创建");
+                var terrain = tabs.TabPages.Cast<TabPage>().Single(p => p.Tag as string == "__terrain");
+                tabs.SelectedTab = terrain;
+                Application.DoEvents();
+                var first = clock.ElapsedMilliseconds;
+                var panel = editor.GetValue(form) ?? throw new Exception("未创建地形编辑器");
+                TestSupport.Assert((bool)panel.GetType().GetProperty("HasProject")!.GetValue(panel)!, "地形未绑定");
+                tabs.SelectedIndex = 0;
+                Application.DoEvents();
+                var again = clock.ElapsedMilliseconds;
+                tabs.SelectedTab = terrain;
+                Application.DoEvents();
+                if (tabs.SelectedTab != terrain || editor.GetValue(form) != panel) throw new Exception("地形页未打开");
+                Console.WriteLine($"ctor={ctor} show={shown-ctor} load={loaded-shown} ready={loaded} terrain={first-loaded} revisit={clock.ElapsedMilliseconds-again}");
+                return 0;
+            }
+            if (args.FirstOrDefault() == "--accessory-ui") { ItemSemanticEditingTests.RunLevelUi(args[1]); return 0; }
+            if (args.FirstOrDefault() == "--accessory-alignment") { AccessoryAlignmentTests.Run(args[1],args[2]); return 0; }
             if (args.FirstOrDefault() == "--terrain-slots")
                 return TerrainSlotTests.Run();
             if (args.FirstOrDefault() == "--terrain-repair-state" && args.Length > 1)
@@ -199,6 +259,11 @@ internal static class Program
             {
                 RangeIntegrationTests.Run(Path.GetFullPath(args[1]),
                     args.Length > 2 ? Path.GetFullPath(args[2]) : null);
+                return 0;
+            }
+            if (args.FirstOrDefault() is "--r-orphan-append" or "--r-crud")
+            {
+                ImageWritebackIntegrationTests.CheckOrphan(Path.GetFullPath(args[1]), args[0] == "--r-crud");
                 return 0;
             }
             if (args.FirstOrDefault() == "--image-writeback-integration")
@@ -455,6 +520,16 @@ internal static class Program
                 RecordQueryBindingTests.Run(Path.GetFullPath(args[1]));
                 return 0;
             }
+            if (args.FirstOrDefault() == "--page-wide-csv" && args.Length >= 2)
+            {
+                PageWideCsvTests.Run(Path.GetFullPath(args[1]));
+                return 0;
+            }
+            if (args.FirstOrDefault() == "--person-id-remap" && args.Length >= 2)
+            {
+                PersonIdRemapTests.Run(Path.GetFullPath(args[1]));
+                return 0;
+            }
             if (args.FirstOrDefault() == "--record-query-core" && args.Length >= 2)
             {
                 RecordQueryServiceTests.Run(Path.GetFullPath(args[1]));
@@ -529,6 +604,11 @@ internal static class Program
             if (args.FirstOrDefault() == "--engine-effect-ui" && args.Length >= 2)
             {
                 EngineEffectUiTests.Run(Path.GetFullPath(args[1]), args.Length > 2 ? Path.GetFullPath(args[2]) : null);
+                return 0;
+            }
+            if (args.FirstOrDefault() == "--real-base-ai3" && args.Length >= 2)
+            {
+                RealBaseAi3CompatTests.Run(Path.GetFullPath(args[1]));
                 return 0;
             }
             if (args.FirstOrDefault() == "--engine-assignment-ui" && args.Length >= 3)
@@ -844,6 +924,12 @@ internal static class Program
             {
                 IntegratedResourcePanelTests.Run(Path.GetFullPath(args[1]));
                 Console.WriteLine("RESOURCE_CONTROL_TESTS_OK");
+                return 0;
+            }
+            if (args.Length == 2 && args[0] == "--portrait-frame-integration")
+            {
+                PortraitFrameIntegrationTests.Run(Path.GetFullPath(args[1]));
+                Console.WriteLine("PORTRAIT_FRAME_INTEGRATION_OK");
                 return 0;
             }
             ProfileTests.Run();

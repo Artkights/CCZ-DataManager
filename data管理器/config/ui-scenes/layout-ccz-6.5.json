@@ -18,10 +18,10 @@
       "grid": null
     },
     "S01|S01.artlabel.1": {
-      "x": 0,
-      "y": 0,
-      "cx": null,
-      "cy": null,
+      "x": 648,
+      "y": 59,
+      "cx": 264,
+      "cy": 66,
       "rotationDeg": 0,
       "flipX": false,
       "flipY": false,
@@ -29,7 +29,7 @@
       "fit": null,
       "opacity": null,
       "hasPlacement": false,
-      "hasRect": false,
+      "hasRect": true,
       "grid": null
     },
     "S01|S01.artlabel.2": {
@@ -63,10 +63,10 @@
       "grid": null
     },
     "S01|S01.artlabel.4": {
-      "x": 0,
-      "y": 0,
-      "cx": null,
-      "cy": null,
+      "x": 648,
+      "y": 362,
+      "cx": 264,
+      "cy": 66,
       "rotationDeg": 0,
       "flipX": false,
       "flipY": false,
@@ -74,7 +74,7 @@
       "fit": null,
       "opacity": null,
       "hasPlacement": false,
-      "hasRect": false,
+      "hasRect": true,
       "grid": null
     },
     "S14|S14.dlg.279": {
@@ -108,8 +108,8 @@
       "grid": null
     },
     "S14|S14.menu.279": {
-      "x": 46,
-      "y": 46,
+      "x": 0,
+      "y": 0,
       "cx": null,
       "cy": null,
       "rotationDeg": 0,
@@ -118,7 +118,7 @@
       "scale": null,
       "fit": null,
       "opacity": null,
-      "hasPlacement": true,
+      "hasPlacement": false,
       "hasRect": false,
       "grid": null
     }

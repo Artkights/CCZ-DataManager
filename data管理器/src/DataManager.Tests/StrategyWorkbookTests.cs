@@ -17,13 +17,17 @@ internal static class StrategyWorkbookTests
         var repository = TestSupport.RepositoryRootFromBase(basePath);
         foreach (var name in new[] { "洗隋", "加强版6.5未加密版", "复刻版6.6山贼" })
         {
-            var source = Path.Combine(repository, "基底", name);
+            var source = TestSupport.ResolveBaseFixture(repository, name);
             var originalHashes = Known65FixtureSnapshot.CoreNames.ToDictionary(file => file,
                 file => HashService.Sha256(ProjectFileLocator.Resolve(source, file)));
             var root = TestSupport.CreateCoreCopy(source, restoreKnown65Snapshot: false);
             try
             {
                 var workspace = new ProjectWorkspace(); workspace.Open(root);
+                // Some historical bases do not expose the newer strategy-effect table; the exact
+                // prior-layout assertions only apply when both datasets actually exist.
+                if (!workspace.Documents.ContainsKey(StrategyEffectClassService.TableKey) ||
+                    !workspace.Documents.ContainsKey("strategies")) continue;
                 var service = new PageWorkbookService(workspace);
                 var effects = workspace.GetDocument(StrategyEffectClassService.TableKey);
                 var strategies = workspace.GetDocument("strategies");

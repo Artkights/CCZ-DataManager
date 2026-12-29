@@ -69,13 +69,25 @@ public sealed class ProjectWorkspace
 
     public ScanReport Open(string rootPath, string? profileId = null, string? variantId = null,
         CancellationToken cancellationToken = default)
+        => OpenCore(rootPath, profileId, variantId, cancellationToken, recover: true);
+
+    // Called only while verifying an in-flight write. Recovery would roll back its Prepare record.
+    internal static ProjectWorkspace ReadForVerification(string rootPath)
+    {
+        var snapshot = new ProjectWorkspace();
+        snapshot.OpenCore(rootPath, null, null, default, recover: false);
+        return snapshot;
+    }
+
+    private ScanReport OpenCore(string rootPath, string? profileId, string? variantId,
+        CancellationToken cancellationToken, bool recover)
     {
         if (Volatile.Read(ref _asyncSaveActive) != 0) throw new InvalidOperationException("正在准备保存，暂不能切换工作区。");
         cancellationToken.ThrowIfCancellationRequested();
         if (!Directory.Exists(rootPath)) throw new DirectoryNotFoundException(rootPath);
         _draftParticipants.Clear();
         RootPath = ProjectRootLocator.Resolve(rootPath);
-        _history.Recover(RootPath);
+        if (recover) _history.Recover(RootPath);
         _documents.Clear();
         _csvImportedValues.Clear();
         var sourceFiles = new SourceFileReadSession();
@@ -351,7 +363,7 @@ public sealed class ProjectWorkspace
     /// All files are parsed and applied to memory first; if one table fails,
     /// every earlier table is restored before the exception is propagated.
     /// </summary>
-    public CsvBundleImportResult ImportCsvBundle(IReadOnlyDictionary<string, string> files)
+    public CsvBundleImportResult ImportCsvBundle(IReadOnlyDictionary<string, string> files, string? description = null)
     {
         ArgumentNullException.ThrowIfNull(files);
         var documents = files.Keys
@@ -382,7 +394,7 @@ public sealed class ProjectWorkspace
         if (changed == 0) return new CsvBundleImportResult(results, 0);
         var after = documents.ToDictionary(document => document.Definition.Key, document => TableSnapshot.Capture(document.Data), StringComparer.OrdinalIgnoreCase);
         Commands.Push(new DelegateEditCommand(
-            $"导入 CSV：{results.Count} 张物理表",
+            description ?? $"导入 CSV：{results.Count} 张物理表",
             () =>
             {
                 RestoreDraftSnapshots(documents, before);
@@ -604,7 +616,12 @@ public sealed class ProjectWorkspace
             changesByFile.TryAdd(path, []);
         }
         if (changesByFile.Count == 0) return new SaveResult(true, 0, 0, 0, null, ["没有未保存修改。"]);
-        var recoverDrafts = _documents.Values.Select(document => document.CaptureSaveRecovery())
+        // Only documents that take part in this write need a pre-save recovery snapshot; copying
+        // every (possibly huge) table on every save wasted memory and time for untouched files.
+        var writtenPaths = changesByFile.Keys.ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var recoverDrafts = _documents.Values
+            .Where(document => writtenPaths.Contains(Path.GetFullPath(document.FilePath)))
+            .Select(document => document.CaptureSaveRecovery())
             .Concat(participants.Select(draft => draft.CaptureSaveRecovery())).ToArray();
 
         var fileChanges = new List<FileByteChange>();
@@ -636,7 +653,8 @@ public sealed class ProjectWorkspace
             }
 
             var after = (byte[])current.Clone();
-            var assigned = new bool[current.Length];
+            // Track overlapping writes at one bit per file byte, including unchanged patches.
+            var assigned = new System.Collections.BitArray(current.Length);
             var chunks = new List<ByteChunk>();
             foreach (var change in group.Value)
             {
@@ -851,15 +869,8 @@ public sealed class ProjectWorkspace
             {
                 try
                 {
-                    var path = Path.Combine(RootPath, fileChange.RelativePath);
-                    if (!File.Exists(path))
-                    {
-                        rollbackErrors.Add($"回滚文件不存在：{fileChange.RelativePath}");
-                        continue;
-                    }
-                    var currentHash = HashService.Sha256(path);
-                    if (currentHash.Equals(fileChange.BeforeHash, StringComparison.OrdinalIgnoreCase)) continue;
-                    if (!currentHash.Equals(fileChange.AfterHash, StringComparison.OrdinalIgnoreCase))
+                    if (BinaryTableWriter.MatchesState(fileChange, RootPath, useAfter: false)) continue;
+                    if (!BinaryTableWriter.MatchesState(fileChange, RootPath, useAfter: true))
                     {
                         rollbackErrors.Add($"回滚跳过：{fileChange.RelativePath} 已被外部修改。");
                         continue;
@@ -993,7 +1004,13 @@ public sealed class ProjectWorkspace
     {
         // Documents never mutate their saved source bytes. Sharing one read
         // also prevents a large, appended EXE being retained once per table.
-        return _reader.Read(RootPath, definition, sourceFiles);
+        var document = _reader.Read(RootPath, definition, sourceFiles);
+        if (definition.Key is "items-low" or "items-high" or "items-extended")
+        {
+            var exe = sourceFiles.Resolve(RootPath, "Ekd5.exe");
+            if (File.Exists(exe)) document.AccessoryRule = AccessoryEffectStorage.Detect(sourceFiles.Read(exe).Bytes);
+        }
+        return document;
     }
 
     private Dictionary<string, string> CaptureCoreFileFingerprints()
@@ -1019,13 +1036,18 @@ public sealed class ProjectWorkspace
             AddDerivedColumn(itemDocument.Data, "可装备部队");
             itemDocument.Data.Columns["物品分类"]!.ReadOnly = false;
             itemDocument.Data.Columns["可装备部队"]!.ReadOnly = false;
-            foreach (DataRow row in itemDocument.Data.Rows)
+            // The permission summary only depends on the equipment column (26 possible values),
+            // so build it once per column instead of once per item row.
+            var equipmentSummaries = new Dictionary<string, string>(StringComparer.Ordinal);
+            for (var rowIndex = 0; rowIndex < itemDocument.Data.Rows.Count; rowIndex++)
             {
-                var rowIndex = itemDocument.Data.Rows.IndexOf(row);
+                var row = itemDocument.Data.Rows[rowIndex];
                 var semantics = ItemTypeService.Resolve(itemDocument, rowIndex);
                 row["物品分类"] = semantics.CategoryName;
                 row["可装备部队"] = semantics.PermissionColumn is { } equipmentColumn
-                    ? BuildEquipmentSummary(growth.Data, detailedJobs?.Data, equipmentColumn)
+                    ? equipmentSummaries.TryGetValue(equipmentColumn, out var summary)
+                        ? summary
+                        : equipmentSummaries[equipmentColumn] = BuildEquipmentSummary(growth.Data, detailedJobs?.Data, equipmentColumn)
                     : "不适用";
             }
             itemDocument.Data.Columns["物品分类"]!.ReadOnly = true;
@@ -1115,13 +1137,15 @@ public sealed class ProjectWorkspace
     private static string BuildEquipmentSummary(DataTable growth, DataTable? detailedJobs, string equipmentColumn)
     {
         if (!growth.Columns.Contains(equipmentColumn)) return $"未找到装备列：{equipmentColumn}";
+        var jobNames = detailedJobs?.Rows.Cast<DataRow>()
+            .GroupBy(row => Convert.ToInt32(row["ID"], CultureInfo.InvariantCulture))
+            .ToDictionary(group => group.Key, group => group.First()["名称"]);
         var allowed = growth.Rows.Cast<DataRow>()
             .Where(row => Convert.ToInt32(row[equipmentColumn], CultureInfo.InvariantCulture) != 0)
             .Select(row =>
             {
                 var id = Convert.ToInt32(row["ID"], CultureInfo.InvariantCulture);
-                var name = detailedJobs?.Rows.Cast<DataRow>()
-                    .FirstOrDefault(job => Convert.ToInt32(job["ID"], CultureInfo.InvariantCulture) == id)?["名称"];
+                var name = jobNames?.GetValueOrDefault(id);
                 return name == null ? $"ID={id}" : $"ID={id} {name}";
             })
             .ToArray();
@@ -1133,9 +1157,9 @@ public sealed class ProjectWorkspace
         // Snapshot restoration is intentionally tested through a clone to avoid exposing internal state.
         var clone = table.Copy();
         snapshot.Restore(clone);
-        foreach (DataRow row in table.Rows)
+        for (var index = 0; index < table.Rows.Count; index++)
         {
-            var index = table.Rows.IndexOf(row);
+            var row = table.Rows[index];
             foreach (DataColumn column in table.Columns)
             {
                 if (column.ColumnName == "ID" || column.ExtendedProperties.Contains("Derived")) continue;

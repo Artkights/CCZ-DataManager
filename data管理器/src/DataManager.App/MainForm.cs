@@ -40,6 +40,8 @@ public sealed partial class MainForm : Form
     private readonly Button _historyUndoButton = new() { Text = "历史撤回", AutoSize = true };
     private readonly Button _historyRedoButton = new() { Text = "历史前进", AutoSize = true };
     private readonly Button _batchButton = new() { Text = "批量修改", AutoSize = true };
+    private readonly Button _copyButton = new() { Text = "复制", AutoSize = true, Visible = false };
+    private readonly Button _numberButton = new() { Text = "人物编号", AutoSize = true, Visible = false };
     private readonly Button _importButton = new() { Text = "导入", AutoSize = true };
     private readonly Button _exportButton = new() { Text = "导出", AutoSize = true };
     private readonly Button _scanButton = new() { Text = "重新扫描", AutoSize = true };
@@ -69,10 +71,10 @@ public sealed partial class MainForm : Form
     private ByteTextInputGuard? _gridTextGuard;
     private TextBoxBase? _guardedGridEditor;
     private readonly Label _gridBudget = new() { Dock = DockStyle.Bottom, Height = 26, Visible = false, TextAlign = ContentAlignment.MiddleLeft };
-    private bool HasPendingChanges => _workspace.IsDirty || _businessEditors.Values.Any(editor => editor.HasPendingChanges) ||
+    private bool HasPendingChanges => HasDataChanges || _terrainEditor?.HasPendingChanges == true;
+    private bool HasDataChanges => _workspace.IsDirty || _businessEditors.Values.Any(editor => editor.HasPendingChanges) ||
         _grid.IsCurrentCellDirty || (_gridTextGuard?.HasPendingChanges == true && _grid.IsCurrentCellInEditMode) ||
-        _battleFormulaPanel.HasPendingChanges || HasAnyEngineChanges || _constantDraft.Count > 0 || _transformPanel.HasPendingInput ||
-        _terrainEditor.HasPendingChanges;
+        _battleFormulaPanel.HasPendingChanges || HasAnyEngineChanges || _constantDraft.Count > 0 || _transformPanel.HasPendingInput;
 
     public MainForm(bool openDefaultProject = true)
     {
@@ -89,6 +91,7 @@ public sealed partial class MainForm : Form
         _imageEditor.ResourcesChanged += RefreshBusinessResourcePickers;
         InitializeConstantsPanel();
         InitializeBattleFormulaPanel();
+        InitializeUpdateCheckPanel();
         InitializeRangeManagement();
         InitializeTerrainEditor();
         Text = $"data 与形象管理器 - 曹操传加强版 6.4/6.5/6.6 · {Application.ProductVersion.Split('+')[0]}";
@@ -98,7 +101,9 @@ public sealed partial class MainForm : Form
         MinimumSize = new Size(1100, 650);
         KeyPreview = true;
         FormClosing += OnFormClosing;
-        BuildLayout();
+        SuspendLayout();
+        try { BuildLayout(); }
+        finally { ResumeLayout(true); }
         WireEvents();
         if (openDefaultProject)
             Shown += (_, _) =>
@@ -106,6 +111,7 @@ public sealed partial class MainForm : Form
                 // Shown can be queued after a caller has already loaded an
                 // explicit project. Never replace that selection at startup.
                 if (string.IsNullOrWhiteSpace(_workspace.RootPath)) OpenDefaultOrPrompt();
+                StartAutoUpdateCheck();
             };
     }
 
@@ -153,7 +159,7 @@ public sealed partial class MainForm : Form
     private void BuildLayout()
     {
         var toolStrip = ManagerUiStyle.CreateToolbar();
-        foreach (var button in new[] { _saveButton, _undoButton, _redoButton, _historyUndoButton, _historyRedoButton, _batchButton, _importButton, _exportButton, _scanButton, _migrationButton, _diagnosticsButton, _resourceAddButton, _resourceReplaceButton, _resourceDeleteButton })
+        foreach (var button in new[] { _saveButton, _undoButton, _redoButton, _historyUndoButton, _historyRedoButton, _batchButton, _copyButton, _numberButton, _importButton, _exportButton, _scanButton, _migrationButton, _diagnosticsButton, _resourceAddButton, _resourceReplaceButton, _resourceDeleteButton })
         {
             button.Margin = new Padding(0, 0, 6, 0);
             toolStrip.Controls.Add(button);
@@ -175,6 +181,8 @@ public sealed partial class MainForm : Form
         var left = new Panel { Dock = DockStyle.Fill, Padding = new Padding(8) };
         left.Controls.Add(_entityList);
         _engineFilterHost.Controls.Add(_engineOnlyWithCalls);
+        _engineFilterHost.Controls.Add(_engineItemBySelector);
+        _engineFilterHost.Controls.Add(_engineShowEmptySelectors);
         _engineFilterHost.Controls.Add(_engineEntityFilter);
         left.Controls.Add(_engineFilterHost);
         _entityList.Dock = DockStyle.Fill;
@@ -236,12 +244,14 @@ public sealed partial class MainForm : Form
         editor.Controls.Add(_imageEditor);
         editor.Controls.Add(_engineDetail);
         editor.Controls.Add(_engineItemAssignments);
+        editor.Controls.Add(_engineSelectorAssignments);
         editor.Controls.Add(_engineJobAssignments);
         editor.Controls.Add(_enginePersonAssignments);
         editor.Controls.Add(_transformPanel);
         editor.Controls.Add(_engineSubTabs);
         editor.Controls.Add(_constantPanel);
         editor.Controls.Add(_battleFormulaPanel);
+        editor.Controls.Add(_updateCheckPanel);
         editor.Controls.Add(_rangeHost);
         editor.Controls.Add(_terrainHost);
         editor.Controls.Add(_diagnosticBox);
@@ -252,7 +262,6 @@ public sealed partial class MainForm : Form
 
         var split = new SplitContainer { Size = new Size(Width - 24, Height - 180), Dock = DockStyle.Fill, FixedPanel = FixedPanel.Panel1, IsSplitterFixed = true };
         _navigationSplit = split;
-        split.IsSplitterFixed = false;
         split.Panel1MinSize = 180;
         split.Panel2MinSize = 480;
         split.SplitterDistance = 246;
@@ -272,15 +281,32 @@ public sealed partial class MainForm : Form
     {
         _moduleList.SelectedIndexChanged += (_, _) => SelectModule();
         _moduleTabs.SelectedIndexChanged += (_, _) => { if (!_bindingModule) SelectModuleTab(); };
-        _moduleTabs.Selecting += (_, e) =>
+        _moduleTabs.Deselecting += (_, e) =>
         {
             if (_bindingModule) return;
             if (!PreparePendingEdits()) { e.Cancel = true; return; }
-            if (IsEngineTab && !ConfirmLeaveEngine()) e.Cancel = true;
-            if (IsFormulaTab && !ConfirmLeaveFormula()) e.Cancel = true;
-            if (IsTerrainTab && _terrainEditor.ConfirmLeave() == TerrainLeaveDecision.Cancel) e.Cancel = true;
+            if (e.TabPage?.Tag as string == "__engine" && !ConfirmLeaveEngine()) e.Cancel = true;
+            if (e.TabPage?.Tag as string == FormulaTabKey && !ConfirmLeaveFormula()) e.Cancel = true;
+            if (e.TabPage?.Tag as string == TerrainTabKey && _terrainEditor?.ConfirmLeave() == TerrainLeaveDecision.Cancel) e.Cancel = true;
         };
         _entityList.SelectedIndexChanged += (_, _) => SelectEntity();
+        _entityList.DoubleClick += (_, _) =>
+        {
+            // Left-list names are derived from the Ekd5.exe name pool; double-click
+            // focuses the detail page's editable name slot so the derivation and
+            // the write target stay visible in one place.
+            if (IsEngineTab && EngineSubpage == EnginePage.Effects && _entityList.SelectedItem is EngineEffectChoice)
+                _engineDetail.BeginRename();
+        };
+        _entityList.KeyDown += (_, args) =>
+        {
+            if (args.KeyCode == Keys.F2 && IsEngineTab && EngineSubpage == EnginePage.Effects &&
+                _entityList.SelectedItem is EngineEffectChoice)
+            {
+                _engineDetail.BeginRename();
+                args.Handled = true;
+            }
+        };
         _entityList.MouseMove += (_, args) =>
         {
             var index = _entityList.IndexFromPoint(args.Location);
@@ -291,6 +317,9 @@ public sealed partial class MainForm : Form
                     : index >= 0 && _entityList.Items[index] is TerrainChoice terrain && IsTerrainTab
                         ? TerrainTooltip(terrain) ?? string.Empty
                         : index >= 0 ? _entityList.Items[index].ToString() ?? string.Empty : string.Empty;
+            if (IsEngineTab && EngineSubpage == EnginePage.Effects && index >= 0 &&
+                _entityList.Items[index] is EngineEffectChoice)
+                text += Environment.NewLine + "双击或按 F2 改名（来源：Ekd5.exe 特效名称池）";
             if (_shellTips.GetToolTip(_entityList) != text) _shellTips.SetToolTip(_entityList, text);
         };
         _entityList.MouseLeave += (_, _) => _shellTips.SetToolTip(_entityList, string.Empty);
@@ -322,6 +351,10 @@ public sealed partial class MainForm : Form
         _historyUndoButton.Click += (_, _) => HistoryUndo();
         _historyRedoButton.Click += (_, _) => HistoryRedo();
         _batchButton.Click += (_, _) => OpenBatchDialog();
+        _copyButton.Click += (_, _) => OpenCopyDialog();
+        _numberButton.Click += (_, _) => OpenPersonIdRemapDialog();
+        _shellTips.SetToolTip(_copyButton, "将当前业务条目的可编辑字段批量复制到指定编号范围（不含名称和全局共享池）");
+        _shellTips.SetToolTip(_numberButton, "批量调整人物 DATA 编号，并同步人物专属数据与引用");
         _importButton.Click += (_, _) => ImportCsv();
         _exportButton.Click += (_, _) => ExportCsv();
         _scanButton.Click += (_, _) => Rescan();
@@ -591,6 +624,7 @@ public sealed partial class MainForm : Form
             _moduleTabs.TabPages.Add(new TabPage("引擎扫描") { Tag = "__engine" });
             _moduleTabs.TabPages.Add(new TabPage("公式设定") { Tag = "__formulas" });
             _moduleTabs.TabPages.Add(new TabPage("扫描诊断") { Tag = "__scan" });
+            _moduleTabs.TabPages.Add(new TabPage("更新检查") { Tag = UpdateTabKey });
             if (_moduleTabs.TabPages.Count > 0) _moduleTabs.SelectedIndex = 0;
         }
         finally { _bindingModule = false; }
@@ -638,6 +672,8 @@ public sealed partial class MainForm : Form
         try
         {
         _businessKind = null;
+        _copyButton.Visible = false;
+        _numberButton.Visible = false;
         if (key.StartsWith("__", StringComparison.Ordinal) && !_grid.AutoGenerateColumns)
         {
             _grid.DataSource = null;
@@ -663,9 +699,16 @@ public sealed partial class MainForm : Form
         _rangeManagementPanel.DeactivateView();
         _rangeHost.Visible = false;
         _terrainHost.Visible = false;
+        _updateCheckPanel.Visible = false;
         _entityList.DrawMode = DrawMode.Normal;
-        if (_navigationSplit != null) _navigationSplit.Panel1Collapsed = key == RangeTabKey;
+        if (_navigationSplit != null)
+        {
+            _navigationSplit.Panel1Collapsed = key == RangeTabKey || key == UpdateTabKey;
+            _navigationSplit.IsSplitterFixed = key != "__engine";
+            if (key != "__engine") _navigationSplit.SplitterDistance = 246;
+        }
         _engineItemAssignments.Visible = false;
+        _engineSelectorAssignments.Visible = false;
         _engineJobAssignments.Visible = false;
         _enginePersonAssignments.Visible = false;
         _engineSubTabs.Visible = false;
@@ -674,7 +717,7 @@ public sealed partial class MainForm : Form
         _queryGroup.Visible = !key.StartsWith("__", StringComparison.Ordinal);
         _entityList.Visible = true;
         _quickLookup.Visible = !_resourceModule && key is not "__history" and not "__scan" and not "__formulas" &&
-                               key != RangeTabKey && key != TerrainTabKey;
+                               key != RangeTabKey && key != TerrainTabKey && key != UpdateTabKey;
         if (key == TerrainTabKey)
         {
             ShowTerrainView();
@@ -725,6 +768,17 @@ public sealed partial class MainForm : Form
             _tableSelector.Enabled = false;
             _entityList.Items.Clear();
             ShowScanView();
+            return;
+        }
+        if (key == UpdateTabKey)
+        {
+            _businessEditor.Visible = false; _imageEditor.Visible = false; _grid.Visible = false;
+            _currentModule = null;
+            _currentDocument = null;
+            _tableSelector.Items.Clear();
+            _tableSelector.Enabled = false;
+            _entityList.Items.Clear();
+            ShowUpdateView();
             return;
         }
         if (_resourceModule)
@@ -836,6 +890,8 @@ public sealed partial class MainForm : Form
             return;
         }
         _businessKind = null;
+        _copyButton.Visible = false;
+        _numberButton.Visible = false;
         _businessEditor.Visible = false;
         _imageEditor.Visible = false;
         if (_tableSelector.SelectedItem is TableChoice unavailableChoice &&
@@ -896,7 +952,7 @@ public sealed partial class MainForm : Form
         if (IsTerrainTab)
         {
             if (_refreshingTerrainList) return;
-            if (_entityList.SelectedItem is TerrainChoice terrain) _terrainEditor.SelectSlot(terrain.Slot);
+            if (_entityList.SelectedItem is TerrainChoice terrain) _terrainEditor?.SelectSlot(terrain.Slot);
             return;
         }
         if (IsFormulaTab)
@@ -921,7 +977,16 @@ public sealed partial class MainForm : Form
             }
             if (EngineSubpage != EnginePage.Effects)
             {
-                if (!_suppressEngineSelection && _entityList.SelectedItem is EngineAssignmentEntityChoice assignmentChoice) SelectEngineAssignmentEntity(assignmentChoice.Id);
+                if (!_suppressEngineSelection && _entityList.SelectedItem is EngineSelectorChoice selectorChoice)
+                {
+                    SelectEngineAssignmentSelector(selectorChoice.Selector);
+                    return;
+                }
+                if (!_suppressEngineSelection && _entityList.SelectedItem is EngineAssignmentEntityChoice assignmentChoice)
+                {
+                    SelectEngineAssignmentEntity(assignmentChoice.Id);
+                    return;
+                }
                 return;
             }
             if (_suppressEngineSelection || _entityList.SelectedItem is not EngineEffectChoice choice) return;
@@ -948,7 +1013,14 @@ public sealed partial class MainForm : Form
 
     private void SelectEntityById(int id)
     {
-        if (IsEngineTab) { if (EngineSubpage == EnginePage.Effects) SelectEngineEffectById(id); else if (EngineSubpage == EnginePage.Transform) SelectTransform(id); else SelectEngineAssignmentEntity(id); return; }
+        if (IsEngineTab)
+        {
+            if (EngineSubpage == EnginePage.Effects) SelectEngineEffectById(id);
+            else if (EngineSubpage == EnginePage.Transform) SelectTransform(id);
+            else if (EngineSubpage == EnginePage.Items && _engineItemBySelector.Checked) SelectEngineAssignmentSelector(id);
+            else SelectEngineAssignmentEntity(id);
+            return;
+        }
         if (!RevealQueryEntity(id)) return;
         if (_businessKind.HasValue) { SelectBusinessEntity(id); return; }
         if (_currentDocument == null || !_currentDocument.Data.Columns.Contains("ID")) return;
@@ -1172,8 +1244,7 @@ public sealed partial class MainForm : Form
 
     private async Task<SaveResult> CommitPendingEditsAsync()
     {
-        if (!PreparePendingEdits()) return new SaveResult(false, 0, 0, 0, null,
-            [_pendingEditError ?? "当前输入尚未通过验证，草稿已保留。"]);
+        // SaveProject validated the active editor before disabling the window.
         var previous = _suppressGridEvents;
         _suppressGridEvents = true;
         try { _workspace.RegisterDraftParticipant(this); return CompletePendingSave(await _workspace.SaveAsync()); }
@@ -1388,6 +1459,8 @@ public sealed partial class MainForm : Form
     private async void SaveProject()
     {
         if (_historyIoBusy) return;
+        if (IsTerrainTab && _terrainEditor != null) { _terrainEditor.SaveCurrent(); return; }
+        if (IsEngineTab) { TryCommitAllEngineChanges(); return; }
         if (!PreparePendingEdits()) return;
         SaveResult result;
         var wasEnabled = Enabled;
@@ -1482,6 +1555,47 @@ public sealed partial class MainForm : Form
         {
             _historyIoBusy = false;
             if (!IsDisposed && !Disposing) { Enabled = wasEnabled; UseWaitCursor = false; }
+        }
+    }
+
+    private void OpenPersonIdRemapDialog()
+    {
+        if (_businessKind != BusinessPageKind.Persons || !_businessEditor.Visible) return;
+        if (!PreparePendingEdits() || !_businessEditor.Flush()) return;
+        try
+        {
+            using var dialog = new PersonIdRemapDialog(_workspace, _businessEditor.CurrentId);
+            if (dialog.ShowDialog(this) != DialogResult.OK) return;
+            RefreshSavedNames();
+            RefreshBusinessSelection();
+            RefreshQueryNavigation();
+            RefreshDirtyState();
+            SetStatus("人物编号调整已写入保存历史。");
+        }
+        catch (Exception ex)
+        {
+            MessageBox.Show(this, ex.Message, "人物编号调整失败", MessageBoxButtons.OK, MessageBoxIcon.Error);
+        }
+    }
+
+    private void OpenCopyDialog()
+    {
+        if (_businessKind is not { } kind || !_businessEditor.Visible) return;
+        if (!PreparePendingEdits() || !_businessEditor.Flush()) return;
+        var sourceId = _businessEditor.CurrentId;
+        var sourceName = (_entityList.SelectedItem as EntityChoice)?.Name ?? string.Empty;
+        try
+        {
+            using var dialog = new CopyRangeDialog(kind, sourceId, sourceName, _workspace);
+            if (dialog.ShowDialog(this) != DialogResult.OK) return;
+            RefreshSavedNames();
+            RefreshBusinessSelection();
+            RefreshDirtyState();
+            SetStatus($"已复制 {dialog.TargetCount} 个条目，{dialog.ChangedCells} 个字段进入一条可撤销草稿。");
+        }
+        catch (Exception ex)
+        {
+            MessageBox.Show(this, ex.Message, "复制失败", MessageBoxButtons.OK, MessageBoxIcon.Error);
         }
     }
 
@@ -1666,7 +1780,7 @@ public sealed partial class MainForm : Form
     private void RefreshCurrentView()
     {
         RefreshRangeAfterInternalWrite();
-        if (IsTerrainTab) { _terrainEditor.ReloadCatalog(); RefreshTerrainList(); RefreshDirtyState(); return; }
+        if (IsTerrainTab) { _terrainEditor?.ReloadCatalog(); RefreshTerrainList(); RefreshDirtyState(); return; }
         if (IsRangeTab) { ShowRangeManagementView(); RefreshDirtyState(); return; }
         if (_moduleTabs.SelectedTab?.Tag as string == "__history") { ShowHistoryView(); RefreshDirtyState(); return; }
         if (IsFormulaTab) { ShowFormulaSettingsView(); RefreshDirtyState(); return; }
@@ -1704,7 +1818,7 @@ public sealed partial class MainForm : Form
                         (_gridTextGuard?.HasPendingChanges == true && _grid.IsCurrentCellInEditMode);
         var enginePending = HasAnyEngineChanges;
         var formulaPending = _battleFormulaPanel.HasPendingChanges;
-        var terrainPending = _terrainEditor.HasPendingChanges;
+        var terrainPending = _terrainEditor?.HasPendingChanges == true;
         var dirty = dataDirty || enginePending || formulaPending || terrainPending;
         _dirtyLabel.Text = dataDirty ? "● 有未保存修改"
             : terrainPending ? "● 有未写回的地形笔迹"
@@ -1728,6 +1842,8 @@ public sealed partial class MainForm : Form
     private bool ConfirmDiscardOrSave(string operation)
     {
         if (!ConfirmLeaveFormula()) return false;
+        if (_terrainEditor?.ConfirmLeave() == TerrainLeaveDecision.Cancel) return false;
+        if (!HasDataChanges) return true;
         var result = MessageBox.Show(this, $"当前存在未保存修改。是否先保存后再{operation}？", operation, MessageBoxButtons.YesNoCancel, MessageBoxIcon.Warning);
         if (result == DialogResult.Yes)
         {
@@ -1757,8 +1873,8 @@ public sealed partial class MainForm : Form
         if (!PreparePendingEdits()) { e.Cancel = true; return; }
         if (!ConfirmLeaveEngine()) { e.Cancel = true; return; }
         if (!ConfirmLeaveFormula()) { e.Cancel = true; return; }
-        if (_terrainEditor.ConfirmLeave() == TerrainLeaveDecision.Cancel) { e.Cancel = true; return; }
-        if (!HasPendingChanges) return;
+        if (_terrainEditor?.ConfirmLeave() == TerrainLeaveDecision.Cancel) { e.Cancel = true; return; }
+        if (!HasDataChanges) return;
         var result = MessageBox.Show(this, "当前存在未保存修改。请选择保存并退出、不保存退出或取消。", "退出 data 管理器", MessageBoxButtons.YesNoCancel, MessageBoxIcon.Warning);
         if (result == DialogResult.Cancel) { e.Cancel = true; return; }
         if (result == DialogResult.Yes)
@@ -1796,7 +1912,7 @@ public sealed partial class MainForm : Form
                 _rangeCatalog.DetailedChanged -= RangeCatalogChanged;
                 ReleaseRangeWorkspace();
                 ReleaseTerrainWorkspace();
-                _terrainEditor.Dispose();
+                _terrainEditor?.Dispose();
                 _rangeCatalog.Dispose();
                 foreach (var panel in _businessEditors.Values.Distinct()) panel.Dispose();
                 _businessEditors.Clear();
@@ -1817,15 +1933,20 @@ public sealed partial class MainForm : Form
     protected override bool ProcessCmdKey(ref Message msg, Keys keyData)
     {
         if (_historyIoBusy) return true;
-        if (_imageEditor.Visible && _imageEditor.ExecuteShortcut(keyData)) return true;
-        if (IsTerrainTab && _terrainEditor.ExecuteShortcut(keyData)) return true;
+        if (_imageEditor.Visible)
+        {
+            if (_imageEditor.ExecuteShortcut(keyData)) return true;
+            if (_imageEditor.SearchFocused && keyData is Keys.Delete or Keys.Space or
+                (Keys.Control | Keys.A) or (Keys.Control | Keys.Z) or (Keys.Control | Keys.Y))
+                return base.ProcessCmdKey(ref msg, keyData);
+        }
+        if (IsTerrainTab && _terrainEditor?.ExecuteShortcut(keyData) == true) return true;
         var ctrl = keyData.HasFlag(Keys.Control);
         var alt = keyData.HasFlag(Keys.Alt);
         var shift = keyData.HasFlag(Keys.Shift);
         var key = keyData & Keys.KeyCode;
         if (ctrl && alt && key == Keys.Z) { HistoryUndo(); return true; }
         if (ctrl && alt && key == Keys.Y) { HistoryRedo(); return true; }
-        if (ctrl && key == Keys.S && IsEngineTab) { TryCommitAllEngineChanges(); return true; }
         if (ctrl && key == Keys.S) { SaveProject(); return true; }
         if (ctrl && !alt && key is Keys.Z or Keys.Y)
         {
@@ -1842,7 +1963,17 @@ public sealed partial class MainForm : Form
             return true;
         }
         if (ctrl && key == Keys.B) { OpenBatchDialog(); return true; }
-        if (ctrl && key == Keys.F) { FindInCurrentTable(); return true; }
+        if (keyData == (Keys.Control | Keys.F))
+        {
+            if (_currentDocument != null && _grid.Visible) FindInCurrentTable();
+            else if (_queryInputs.FirstOrDefault(input => input.CanFocus) is { } input)
+            {
+                input.Focus();
+                input.SelectAll();
+            }
+            else return base.ProcessCmdKey(ref msg, keyData);
+            return true;
+        }
         if (ctrl && key == Keys.H) { FindReplaceInCurrentTable(); return true; }
         if (ctrl && key == Keys.E) { ExportCsv(); return true; }
         if (ctrl && key == Keys.I) { ImportCsv(); return true; }

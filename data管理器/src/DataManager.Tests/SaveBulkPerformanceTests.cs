@@ -59,7 +59,7 @@ internal static class SaveBulkPerformanceTests
                 "密集逻辑迁移丢失字段/保留字节或修改未选核心文件");
             var workspace = new ProjectWorkspace(); workspace.Open(target);
             var history = workspace.GetHistory().Single();
-            var historyBytes = new FileInfo(Path.Combine(DataManager.Core.History.ProjectHistoryPaths.GetDataRoot(target), "manifest.jsonl")).Length;
+            var historyBytes = HistoryBytes(DataManager.Core.History.ProjectHistoryPaths.GetDataRoot(target));
             var journalBytes = AssertJournalChoices(result, plan, choices);
             TestSupport.Assert(history.Tables.Count == 0 && history.Files.Count == 1 && history.Files[0].Chunks.Count == 1 &&
                 history.Files[0].Chunks[0].Length == before.Length && historyBytes < 4 * 1024 * 1024,
@@ -193,23 +193,34 @@ internal static class SaveBulkPerformanceTests
                 row[field.Name] = field.Offset % 4 == 0 ? 1 : 2;
                 cells++;
             }
-            TestSupport.Assert(cells == 524_288, "密集保存夹具未修改 524288 个实际物理字段");
+            var expectedCells = effects.Data.Rows.Count * fields.Length;
+            TestSupport.Assert(cells == expectedCells, $"密集保存夹具未修改全部实际物理字段：expected={expectedCells}, actual={cells}");
             var watch = Stopwatch.StartNew();
             var result = workspace.Save();
             watch.Stop();
             TestSupport.Assert(result.Saved && result.ChangedFields == cells,
                 "密集保存失败：" + string.Join("；", result.Messages));
             var after = File.ReadAllBytes(path);
-            for (var at = 0; at < after.Length; at += 4)
-                TestSupport.Assert(after[at] == 1 && after[at + 1] == 2 && after[at + 2] == 0xA5 && after[at + 3] == 0x5A,
-                    "密集保存损坏已选字段或未拆保留字节：" + at);
+            var definition = effects.Definition;
+            var written = new HashSet<int>();
+            for (var row = 0; row < effects.Data.Rows.Count; row++)
+                foreach (var field in fields)
+                {
+                    var absolute = checked((int)(definition.DataOffset + (long)row * definition.RowSize + field.Offset));
+                    written.Add(absolute);
+                    TestSupport.Assert(after[absolute] == (field.Offset % 4 == 0 ? 1 : 2),
+                        "密集保存损坏已选字段：" + absolute);
+                }
+            for (var index = 0; index < after.Length; index++)
+                if (!written.Contains(index))
+                    TestSupport.Assert(after[index] == before[index], "密集保存改写了未选字段/保留字节：" + index);
             TestSupport.Assert(CoreHashes(root).All(pair => originalCore[pair.Key] == pair.Value),
                 "扩展表密集保存修改了未选中的核心文件");
             var history = result.History ?? throw new InvalidOperationException("密集保存未返回历史");
             TestSupport.Assert(history.Tables.Count == cells && history.Files.Count == 1 &&
                 history.Files[0].Chunks.Sum(chunk => chunk.Length) == cells,
                 "密集保存历史缺字段或重复写入字节");
-            var historyBytes = new FileInfo(Path.Combine(DataManager.Core.History.ProjectHistoryPaths.GetDataRoot(root), "manifest.jsonl")).Length;
+            var historyBytes = HistoryBytes(DataManager.Core.History.ProjectHistoryPaths.GetDataRoot(root));
             Console.WriteLine($"SAVE_DENSE fields={cells} elapsedMs={watch.Elapsed.TotalMilliseconds:F1} changedBytes={result.ChangedBytes} historyBytes={historyBytes} chunks={history.Files[0].Chunks.Count}");
             var undo = workspace.UndoSaved();
             TestSupport.Assert(undo.Success && File.ReadAllBytes(path).SequenceEqual(before),
@@ -328,6 +339,11 @@ internal static class SaveBulkPerformanceTests
     {
         public void Report(MigrationProgress value) => callback(value);
     }
+
+    private static long HistoryBytes(string root)
+        => Directory.Exists(root)
+            ? Directory.EnumerateFiles(root, "*", SearchOption.AllDirectories).Sum(path => new FileInfo(path).Length)
+            : 0;
 
     private static TableDocument AddAlias(ProjectWorkspace workspace, string root, string key)
     {

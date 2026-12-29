@@ -3,10 +3,6 @@ using System.Drawing;
 using System.Drawing.Imaging;
 using System.Runtime.InteropServices;
 using ImageManager.Core;
-using SixLabors.ImageSharp.Formats.Gif;
-using SixLabors.ImageSharp.Formats.Tiff;
-using SixLabors.ImageSharp.Formats.Webp;
-using SixLabors.ImageSharp.PixelFormats;
 using DrawingSize = System.Drawing.Size;
 
 namespace ImageManager.Tests;
@@ -39,30 +35,21 @@ internal static class ImageImportSourceDecoderTests
 
     private static IReadOnlyList<Fixture> Fixtures()
     {
-        using var gif = MarkedSharp(17, 11, FirstLeft, FirstRight);
-        using var gifSecond = MarkedSharp(17, 11, Color.Lime, Color.Yellow);
-        gif.Frames.AddFrame(gifSecond.Frames.RootFrame);
-        using var gifBytes = new MemoryStream(); gif.Save(gifBytes, new GifEncoder());
-
-        using var tiff = MarkedSharp(19, 13, FirstLeft, FirstRight);
-        using var tiffSecond = MarkedSharp(19, 13, Color.Lime, Color.Yellow);
-        tiff.Frames.AddFrame(tiffSecond.Frames.RootFrame);
-        using var tiffBytes = new MemoryStream(); tiff.Save(tiffBytes, new TiffEncoder());
-
+        // Independent, lossless fixtures. GIF and TIFF have a contrasting second frame/page.
+        var gifBytes = Convert.FromBase64String("R0lGODdhEQALAIEAABlG0twoUAAAAAAAACwAAAAAEQALAAAILAADCBwoEIDBgwcJEkTIUOFAhggdFoRoUGIAihUlYgRgcWNHjB8phoQ4kmFAACH5BAEAAAEALAAAAAARAAsAgQD/AAAAAAAAAAAAAAgYAAEIHEiwoMGDCBMqXMiwocOHECNKhBgQADs=");
+        var tiffBytes = Convert.FromBase64String("SUkqAKAAAACANwUFB/wKCQaCwOEweFQiHQoMkZpP+IxOKxSJRiLRmLx2ORmHwyRQuSSGSR6NymNSuUSyQQ2YSOTTOIR+VS2cTaVzSZTGSz6czedUGdz6eT+ewSiUuhzqj0+jTWhVOXVSL1Ck0iT02rVyq1qsWCpV+mV2J2G0WOy2SvWmsya13GnVG33St2a2Xi3WKR3K8S292G/XmvwEAAsAAAEDAAEAAAATAAAAAQEDAAEAAAANAAAAAgEDAAQAAAAqAQAAAwEDAAEAAAAFAAAABgEDAAEAAAACAAAAEQEEAAEAAAAIAAAAFQEDAAEAAAAEAAAAFgEDAAEAAAANAAAAFwEEAAEAAACXAAAAHAEDAAEAAAABAAAAUgEDAAEAAAACAAAAkAEAAAgACAAIAAgAAAAAAAAAAAAAAAAAAABJSSoAUAAAAIAAH/AoJA4NBYRB4VCYZC4dDYhD4lEYpE4tFYxF41GY5G49HZBH5FIZJI5NJZRJ5VKZZK5dLZhL5lMZpM5tNZxN51OZ5O5tAQsAAAEDAAEAAAATAAAAAQEDAAEAAAANAAAAAgEDAAQAAAAaAgAAAwEDAAEAAAAFAAAABgEDAAEAAAACAAAAEQEEAAEAAABIAQAAFQEDAAEAAAAEAAAAFgEDAAEAAAANAAAAFwEEAAEAAABIAAAAHAEDAAEAAAABAAAAUgEDAAEAAAACAAAAAAAAAAgACAAIAAgAAAAAAAAAAAAAAAAAAAA=");
+        var webpBytes = Convert.FromBase64String("UklGRiwAAABXRUJQVlA4TB8AAAAvFIADEA9wI/FnDN9P+oH/wQMyAYuN/pn9EkT0P1aeAA==");
         var icoFirst = MarkedPng(13, 9, FirstLeft, FirstRight);
         var icoSecond = MarkedPng(29, 19, Color.Lime, Color.Yellow);
         var ico = Ico(icoFirst, new DrawingSize(13, 9), icoSecond, new DrawingSize(29, 19));
 
         var alphaLeft = Color.FromArgb(128, 220, 40, 80);
-        using var webp = MarkedSharp(21, 15, alphaLeft, FirstRight);
-        using var webpBytes = new MemoryStream();
-        webp.Save(webpBytes, new WebpEncoder { FileFormat = WebpFileFormatType.Lossless });
         return
         [
-            new("GIF", gifBytes.ToArray(), new(17, 11), FirstLeft, FirstRight),
-            new("TIFF", tiffBytes.ToArray(), new(19, 13), FirstLeft, FirstRight),
+            new("GIF", gifBytes, new(17, 11), FirstLeft, FirstRight),
+            new("TIFF", tiffBytes, new(19, 13), FirstLeft, FirstRight),
             new("ICO", ico, new(13, 9), FirstLeft, FirstRight),
-            new("WEBP", webpBytes.ToArray(), new(21, 15), alphaLeft, FirstRight)
+            new("WEBP", webpBytes, new(21, 15), alphaLeft, FirstRight)
         ];
     }
 
@@ -294,17 +281,6 @@ internal static class ImageImportSourceDecoderTests
         }
         bytes[offset] = 4; bytes[offset + 1] = 5; bytes[offset + 4] = 1; bytes[offset + 5] = 5;
         return bytes;
-    }
-
-    private static SixLabors.ImageSharp.Image<Rgba32> MarkedSharp(int width, int height, Color left, Color right)
-    {
-        var image = new SixLabors.ImageSharp.Image<Rgba32>(width, height);
-        for (var y = 0; y < height; y++) for (var x = 0; x < width; x++)
-        {
-            var pixel = x < width / 2 ? left : right;
-            image[x, y] = new Rgba32(pixel.R, pixel.G, pixel.B, pixel.A);
-        }
-        return image;
     }
 
     private static byte[] MarkedPng(int width, int height, Color left, Color right)

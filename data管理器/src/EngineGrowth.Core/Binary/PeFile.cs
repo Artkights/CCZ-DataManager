@@ -10,6 +10,9 @@ public sealed class PeSection
     public required uint RawSize { get; init; }
     public required uint RawPointer { get; init; }
     public required uint Characteristics { get; init; }
+    // Only the intersection of file bytes, virtual section and SizeOfImage can host rules.
+    public uint ImageRemaining { get; init; } = uint.MaxValue;
+    public uint MappedSize => Math.Min(ImageRemaining, VirtualSize == 0 ? RawSize : Math.Min(VirtualSize, RawSize));
     public bool IsExecutable => (Characteristics & 0x20000000) != 0;
     public bool IsWritable => (Characteristics & 0x80000000) != 0;
 }
@@ -59,9 +62,12 @@ public sealed class PeFile
             int offset = sectionTable + i * 40;
             if (offset + 40 > Bytes.Length) break;
             string name = System.Text.Encoding.ASCII.GetString(Bytes, offset, 8).TrimEnd('\0');
+            uint imageSize = BitConverter.ToUInt32(Bytes, optional + 56);
+            uint rva = BitConverter.ToUInt32(Bytes, offset + 12);
             _sections.Add(new PeSection
             {
                 Name = name,
+                ImageRemaining = imageSize > rva ? imageSize - rva : 0,
                 VirtualSize = BitConverter.ToUInt32(Bytes, offset + 8),
                 VirtualAddress = imageBase + BitConverter.ToUInt32(Bytes, offset + 12),
                 RawSize = BitConverter.ToUInt32(Bytes, offset + 16),
@@ -75,7 +81,7 @@ public sealed class PeFile
     public PeSection SectionOf(uint va)
     {
         foreach (var section in _sections)
-            if (va >= section.VirtualAddress && va < section.VirtualAddress + Math.Max(section.VirtualSize, section.RawSize))
+            if (va >= section.VirtualAddress && va - section.VirtualAddress < section.MappedSize)
                 return section;
         throw new ArgumentOutOfRangeException(nameof(va), $"VA 0x{va:X8} 不在任何节内");
     }
@@ -86,7 +92,7 @@ public sealed class PeFile
         {
             var section = SectionOf(va);
             uint delta = va - section.VirtualAddress;
-            if (delta >= section.RawSize)
+            if (delta >= section.MappedSize)
             {
                 offset = -1;
                 return false;

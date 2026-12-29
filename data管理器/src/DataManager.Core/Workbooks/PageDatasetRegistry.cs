@@ -14,12 +14,13 @@ internal sealed partial class PageDatasetRegistry(ProjectWorkspace workspace)
 {
     internal const string AccessoryKey = "native-accessory-groups";
     private readonly RecordCodecRegistry _codecs = new();
-    internal IReadOnlyList<WorkbookDataset> Build(BusinessPageKind kind)
+    internal IReadOnlyList<WorkbookDataset> Build(BusinessPageKind kind, IReadOnlyCollection<string>? onlyKeys = null)
     {
         if (kind == BusinessPageKind.PhysicalTables) throw new InvalidOperationException("物理表使用兼容 CSV；工作簿按业务页交换。");
         var result = new List<WorkbookDataset>();
         foreach (var key in new BusinessDataService(workspace).GetAvailableTableKeys(kind))
         {
+            if (onlyKeys != null && !onlyKeys.Contains(key)) continue;
             if (!workspace.Documents.TryGetValue(key, out var document)) continue;
             var fields = document.Definition.Fields.Where(f => f.Size > 0 && Allowed(kind, key, f.Name)).ToArray();
             if (fields.Length == 0) continue;
@@ -36,12 +37,19 @@ internal sealed partial class PageDatasetRegistry(ProjectWorkspace workspace)
             })).ToArray();
             var rows = document.Data.Rows.Cast<DataRow>().Select((row, rowIndex) =>
             {
-                var id = Text(row["ID"]);
-                return new WorkbookRow(id, new[] { id }.Concat(fields.Select(field => GetValue(document, rowIndex, field))).ToArray());
+                var id = Text(row[document.Data.Columns["ID"]!]);
+                var values = new string[fields.Length + 1];
+                values[0] = id;
+                for (var index = 0; index < fields.Length; index++)
+                {
+                    var column = document.Data.Columns.Contains(fields[index].Name) ? document.Data.Columns[fields[index].Name] : null;
+                    values[index + 1] = GetValue(document, rowIndex, row, fields[index], column);
+                }
+                return new WorkbookRow(id, values);
             }).ToArray();
             result.Add(new(key, CsvDisplayNameRegistry.GetTableDisplayName(document.Definition), columns, rows));
         }
-        if (kind == BusinessPageKind.JobSeries)
+        if (kind == BusinessPageKind.JobSeries && (onlyKeys == null || onlyKeys.Contains(AccessoryKey)))
         {
             var source = new AccessoryJobGroupService().Read(workspace);
             if (source.Groups.Count > 0 && !source.Diagnostics.Any(d => d.StartsWith("错误：", StringComparison.Ordinal)))
@@ -63,9 +71,9 @@ internal sealed partial class PageDatasetRegistry(ProjectWorkspace workspace)
     [GeneratedRegex(@"^兵种\d+学习等级$")]
     private static partial Regex LearningField();
 
-    private string GetValue(TableDocument document, int row, TableFieldDefinition field)
+    private string GetValue(TableDocument document, int row, DataRow dataRow, TableFieldDefinition field, DataColumn? column)
     {
-        var value = document.Data.Columns.Contains(field.Name) ? document.Data.Rows[row][field.Name] :
+        var value = column != null ? dataRow[column] :
             _codecs.Get(document.Definition.RecordCodecKey).Decode(document.OriginalFileBytes.AsSpan(
                 checked((int)(document.Definition.DataOffset + (long)row * document.Definition.RowSize)), document.Definition.RowSize), field);
         if (document.Definition.Key == EquipmentTypeCatalogService.DisplayTableKey && field.Name == "显示值")

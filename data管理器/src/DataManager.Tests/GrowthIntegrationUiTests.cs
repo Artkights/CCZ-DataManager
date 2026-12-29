@@ -25,9 +25,9 @@ internal static class GrowthIntegrationUiTests
             TestSupport.Assert(draft.CanEditRules && draft.CanEditTiers,
                 $"标准基底增长设定不可写：{draft.RulesReadOnlyReason} / {draft.TiersReadOnlyReason}");
             form.SelectModuleForSmokeTest("__engine");
-            form.EngineSubTabsForSmokeTest.SelectedIndex = 3; Pump();
+            form.EngineSubTabsForSmokeTest.SelectedTab = form.EngineSubTabsForSmokeTest.TabPages.Cast<TabPage>().Single(p => p.Text == "质变设定"); Pump();
             TestSupport.Assert(form.EngineSubTabsForSmokeTest.TabPages.Cast<TabPage>().Select(page => page.Text)
-                .SequenceEqual(new[] { "特效管理", "宝物特效", "兵种特效", "质变设定", "常量" }), "引擎子页顺序错误。");
+                .SequenceEqual(new[] { "特效管理", "宝物特效", "兵种特效", "个人特效", "质变设定", "常量" }), "引擎子页顺序错误。");
             var transform = form.TransformForSmokeTest;
             TestSupport.Assert(transform.Visible && form.EntityListForSmokeTest.Items.Count == draft.Slots.Count, "质变左侧列表未绑定特效号。");
             var preview = transform.PreviewForSmokeTest;
@@ -49,9 +49,9 @@ internal static class GrowthIntegrationUiTests
             var beforeRules = selected.Stages.ToList();
             transform.AddForSmokeTest.PerformClick(); Pump();
             TestSupport.Assert(draft.HasRuleChanges && workspace.Commands.CanUndo, "质变新增没有进入可撤销草稿。");
-            TestSupport.Assert(draft.Slots.First(slot => slot.Id == selected.Id).Stages.Count == 1,
+            TestSupport.Assert(draft.Slots.First(slot => slot.Id == selected.Id).Stages.Count == beforeRules.Count + 1,
                 "原版默认行被当成自定义规则写入草稿。");
-            draft.SetRules(selected.Id, []); Pump();
+            draft.SetRules(selected.Id, beforeRules); Pump();
             TestSupport.Assert(transform.NativeRuleCountForSmokeTest == expectedNative.Count,
                 "清除自定义规则后原版默认行没有恢复。");
             draft.SetRules(selected.Id, [new RuleStage(5, 17)]); Pump();
@@ -106,7 +106,7 @@ internal static class GrowthIntegrationUiTests
                 foreach (var size in new[] { new Size(1100, 650), new Size(1280, 720), new Size(1920, 1080) })
                 {
                     form.Size = size;
-                    form.SelectModuleForSmokeTest("__engine"); form.EngineSubTabsForSmokeTest.SelectedIndex = 3; Pump();
+                    form.SelectModuleForSmokeTest("__engine"); form.EngineSubTabsForSmokeTest.SelectedTab = form.EngineSubTabsForSmokeTest.TabPages.Cast<TabPage>().Single(p => p.Text == "质变设定"); Pump();
                     AssertButtons(form.TransformForSmokeTest);
                     Capture(form, output, $"质变-{size.Width}x{size.Height}-字号{factor * 100:0}.png");
                     form.SelectModuleForSmokeTest("兵种"); Pump();

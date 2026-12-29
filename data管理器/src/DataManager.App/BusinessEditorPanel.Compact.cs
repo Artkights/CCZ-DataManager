@@ -9,6 +9,11 @@ namespace DataManager.App;
 public sealed partial class BusinessEditorPanel
 {
     private readonly List<Action> _entityRebinders = [];
+    // Views that render a job-series id as "ID：名称" outside the editor that
+    // commits the name field.  They are refreshed immediately after a name
+    // edit so the counter matrix and accessory-group labels do not keep the
+    // previous display name until the whole page is rebuilt.
+    private readonly List<Action> _jobSeriesNameRefreshers = [];
     private AbilityTierPanel? _tierEditor;
     internal AbilityTierPanel? TierEditorForSmokeTest => _tierEditor is { IsDisposed: false } ? _tierEditor : null;
     private BusinessPageKind _compactLayoutKind;
@@ -31,7 +36,7 @@ public sealed partial class BusinessEditorPanel
             {
                 if (!_workspace.Documents.TryGetValue(key, out var document) || FindRow(document, id) is not { } match) continue;
                 var semantics = ItemTypeService.Resolve(document, match.Index);
-                signature += $"|{semantics.Category}:{semantics.IsCategoryMarker}";
+                signature += $"|{semantics.Category}:{semantics.IsCategoryMarker}:{semantics.Layout.EffectValueOffset}";
                 break;
             }
         }
@@ -253,26 +258,39 @@ public sealed partial class BusinessEditorPanel
         return Math.Max(own, width + control.Padding.Horizontal);
     }
 
-    private static int[] FieldRowMinimums(TableLayoutPanel table) => Enumerable.Range(0, table.RowCount)
-        .Select(row => Math.Max(Math.Max(table.Font.Height + 14, 30 * table.DeviceDpi / 96),
-            table.Controls.Cast<Control>().Where(control => table.GetRow(control) == row)
-                .Select(control => Math.Max(control.MinimumSize.Height, control switch
-                {
-                    ComboBox combo => combo.PreferredHeight,
-                    NumericUpDown numeric => numeric.PreferredHeight,
-                    _ => 0
-                }) + control.Margin.Vertical).DefaultIfEmpty(0).Max())).ToArray();
-
-    private static void FitFieldRows(TableLayoutPanel table)
+    private static int[] FieldRowMinimums(TableLayoutPanel table)
     {
-        var minimums = FieldRowMinimums(table);
+        var result = Enumerable.Repeat(Math.Max(table.Font.Height + 14, 30 * table.DeviceDpi / 96), table.RowCount).ToArray();
+        foreach (Control control in table.Controls)
+        {
+            var row = table.GetRow(control);
+            if ((uint)row >= (uint)result.Length) continue;
+            var height = control switch
+            {
+                ComboBox combo => combo.PreferredHeight,
+                NumericUpDown numeric => numeric.PreferredHeight,
+                _ => 0
+            };
+            result[row] = Math.Max(result[row], Math.Max(control.MinimumSize.Height, height) + control.Margin.Vertical);
+        }
+        return result;
+    }
+
+    private static void FitFieldRows(TableLayoutPanel table, int[]? measured = null)
+    {
+        var minimums = measured ?? FieldRowMinimums(table);
         var spare = Math.Max(0, table.ClientSize.Height - minimums.Sum());
+        table.SuspendLayout();
+        try
+        {
         while (table.RowStyles.Count < minimums.Length) table.RowStyles.Add(new RowStyle());
         for (var row = 0; row < minimums.Length; row++)
         {
             table.RowStyles[row].SizeType = SizeType.Absolute;
             table.RowStyles[row].Height = minimums[row] + spare / minimums.Length + (row < spare % minimums.Length ? 1 : 0);
         }
+        }
+        finally { table.ResumeLayout(true); }
     }
 
     private Control FieldsBlock(string title, IEnumerable<FieldBinding> source, int columns = 2, int labelWidth = 88, int textHeight = 64)
@@ -293,7 +311,27 @@ public sealed partial class BusinessEditorPanel
                 Margin = new Padding(4, 0, 8, 0), Padding = Padding.Empty };
             form.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, labelWidth));
             form.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
-            var editorFitters = new List<Action>();
+            var sizedEditors = new List<Control>();
+            void FitEditors()
+            {
+                if (sizedEditors.Count == 0) return;
+                var target = sizedEditors.Max(control => control is NumericUpDown ? 104
+                    : control is CheckBox box ? box.PreferredSize.Width
+                    : control is FlowLayoutPanel ? 0 : 300);
+                form.SuspendLayout();
+                try
+                {
+                    foreach (var editor in sizedEditors)
+                    {
+                        var available = Math.Max(1, form.ClientSize.Width - (int)form.ColumnStyles[0].Width - editor.Margin.Horizontal);
+                        editor.Width = target == 0 ? available : Math.Min(target, available);
+                        if (editor is FlowLayoutPanel flags)
+                            flags.Height = Math.Max(flags.Font.Height + 8, flags.GetPreferredSize(new Size(editor.Width, 0)).Height);
+                    }
+                }
+                finally { form.ResumeLayout(true); }
+            }
+            form.SizeChanged += (_, _) => FitEditors();
             (Font Font, int Dpi)? measuredFor = null;
             var fitting = false;
             void FitLabelColumn()
@@ -313,13 +351,14 @@ public sealed partial class BusinessEditorPanel
                     if (form.ColumnStyles[0].Width != width) form.ColumnStyles[0].Width = width;
                     measuredFor = (form.Font, form.DeviceDpi);
                 }
-                foreach (var fit in editorFitters) fit();
+                FitEditors();
                 var editorMinimum = TextRenderer.MeasureText("255：空物品槽", form.Font, Size.Empty, TextFormatFlags.SingleLine | TextFormatFlags.NoPadding).Width + SystemInformation.VerticalScrollBarWidth + 12;
                 editorMinimum = Math.Max(editorMinimum, form.Controls.Cast<Control>().Where(control => form.GetColumn(control) == 1)
                     .Select(control => MinimumContentWidth(control) + control.Margin.Horizontal).DefaultIfEmpty(0).Max());
+                var heights = FieldRowMinimums(form);
                 columnMinimums[columnIndex] = new Size((int)form.ColumnStyles[0].Width + editorMinimum + form.Margin.Horizontal + 8,
-                    FieldRowMinimums(form).Sum());
-                FitFieldRows(form);
+                    heights.Sum());
+                FitFieldRows(form, heights);
                 arrange();
                 }
                 finally { fitting = false; }
@@ -329,6 +368,7 @@ public sealed partial class BusinessEditorPanel
             // SizeChanged leaves its previous stretched row cached.
             var fieldLayouts = new LayoutScheduler(form, FitLabelColumn);
             RegisterViewLayout(form, fieldLayouts.Request);
+            form.SuspendLayout();
             body.Controls.Add(form, column, 0);
             for (var index = 0; index < perColumn; index++)
             {
@@ -348,24 +388,8 @@ public sealed partial class BusinessEditorPanel
                 {
                     editor.Dock = DockStyle.None;
                     editor.Anchor = AnchorStyles.Left;
-                    var preferredWidth = editor is NumericUpDown ? 104 : editor is CheckBox ? editor.PreferredSize.Width
-                        : editor is FlowLayoutPanel ? int.MaxValue : 300;
                     if (editor is FlowLayoutPanel) editor.AutoSize = false;
-                    void FitEditor()
-                    {
-                        var available = Math.Max(1, form.ClientSize.Width - (int)form.ColumnStyles[0].Width - editor.Margin.Horizontal);
-                        var siblings = form.Controls.Cast<Control>()
-                            .Where(control => form.GetColumn(control) == 1 && control is not Label).ToArray();
-                        var target = siblings.Select(control => control is NumericUpDown ? 104
-                            : control is CheckBox box ? box.PreferredSize.Width
-                            : control is FlowLayoutPanel ? 0 : 300).DefaultIfEmpty(preferredWidth).Max();
-                        foreach (var control in siblings) control.Width = Math.Min(Math.Max(target, 1), available);
-                        if (editor is FlowLayoutPanel flags)
-                            flags.Height = Math.Max(flags.Font.Height + 8, flags.GetPreferredSize(new Size(editor.Width, 0)).Height);
-                    }
-                    form.SizeChanged += (_, _) => FitEditor();
-                    editorFitters.Add(FitEditor);
-                    FitEditor();
+                    sizedEditors.Add(editor);
                 }
                 var label = new Label { Text = labels[index], Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleLeft,
                     AutoSize = false, Margin = new Padding(0, 0, 5, 0) };
@@ -375,6 +399,7 @@ public sealed partial class BusinessEditorPanel
                 if (!binding.Document.Definition.IsWriteSupported)
                     _diagnosticTips.SetToolTip(editor, "只读：" + binding.Document.Definition.CapabilityEvidence);
             }
+            form.ResumeLayout(true);
             fieldLayouts.Request();
         }
         return group;
@@ -712,16 +737,33 @@ public sealed partial class BusinessEditorPanel
         DeclareJobSeriesMatrixQueryFields();
         var body = Columns(20, 20, 20, 20, 20);
         body.Name = "JobSeriesColumns";
+        body.SuspendLayout();
         page.Controls.Add(body);
         var counter = Fields("job-series-counter").ToArray();
+        var counterLabels = new List<(int Id, Label Label)>();
         for (var part = 0; part < 2; part++)
         {
             var start = part * 20;
-            var matrix = NumericEntityMatrix(string.Empty,
-                counter.Skip(start).Take(20).Select((binding, index) => binding with { Label = $"{start + index}：{NameOf("job-series", start + index)}" }), "兵种系", "克制");
+            var rows = new List<Control[]>();
+            for (var index = 0; index < Math.Min(20, Math.Max(0, counter.Length - start)); index++)
+            {
+                var binding = counter[start + index];
+                var id = start + index;
+                var label = MatrixLabel($"{id}：{NameOf("job-series", id)}");
+                counterLabels.Add((id, label));
+                rows.Add([label, CreateEditor(binding.Document, binding.Row, binding.RowIndex, binding.Field, binding.Label)]);
+            }
+            var matrix = EditableMatrix(string.Empty, ["兵种系", "克制"], rows.ToArray(), 1);
             matrix.Name = $"JobSeriesCounter{start}";
             body.Controls.Add(matrix, part, 0);
         }
+        void RefreshCounterLabels()
+        {
+            foreach (var (id, label) in counterLabels)
+                if (!label.IsDisposed && !label.Disposing) label.Text = $"{id}：{NameOf("job-series", id)}";
+        }
+        _jobSeriesNameRefreshers.Add(RefreshCounterLabels);
+        _entityRebinders.Add(RefreshCounterLabels);
         var attributes = new List<FieldBinding>();
         if (_workspace.Documents.TryGetValue("job-series-attributes", out var document))
         {
@@ -737,6 +779,7 @@ public sealed partial class BusinessEditorPanel
         body.SetColumnSpan(terrain, 2);
         body.Controls.Add(attributeGroup, 4, 0);
         var terrainColumns = (TableLayoutPanel)terrain;
+        body.ResumeLayout(true);
         FitJobSeriesPage(page, body, [body.GetControlFromPosition(0, 0)!, body.GetControlFromPosition(1, 0)!,
             terrainColumns.GetControlFromPosition(0, 0)!, terrainColumns.GetControlFromPosition(1, 0)!, attributeGroup]);
         // The group editor is global. Reuse its validated dedicated binary transaction.
@@ -846,7 +889,7 @@ public sealed partial class BusinessEditorPanel
             RefreshSource();
             page.Controls.Add(source);
         }
-        var left = Rows((SizeType.Percent, 68), (SizeType.Percent, 32)); root.Controls.Add(left, 0, 0);
+        var left = Rows((SizeType.Percent, 56), (SizeType.Percent, 22), (SizeType.Percent, 22)); root.Controls.Add(left, 0, 0);
         var itemFields = Fields("items-low").Concat(Fields("items-high")).Concat(Fields("items-extended")).ToArray();
         var item = itemFields.FirstOrDefault();
         var semanticSnapshot = item == null ? null : ReadQueryItem(_id)?.Snapshot ?? ItemSemanticResolver.Resolve(item.Document, item.RowIndex);
@@ -854,7 +897,7 @@ public sealed partial class BusinessEditorPanel
         var hidden = new HashSet<string>(StringComparer.Ordinal);
         IReadOnlyList<string> categoryHidden = semantics?.Category switch
         {
-            ItemCategory.Accessory => new[] { "装备特效值" },
+            ItemCategory.Accessory => new[] { semantics.Layout.EffectValueOffset == 0x16 ? "初始能力" : "装备特效值" },
             ItemCategory.Consumable => new[] { "能力成长" },
             _ => Array.Empty<string>()
         };
@@ -863,6 +906,8 @@ public sealed partial class BusinessEditorPanel
             .Where(binding => binding.Field.Policy != FieldPolicy.Preserve && !hidden.Contains(binding.Field.Name));
         left.Controls.Add(FieldsBlock("宝物设定", visibleItemFields, 2, 0), 0, 0);
         left.Controls.Add(FieldsBlock(string.Empty, Fields("item-description-low").Concat(Fields("item-description-high")).Concat(Fields("item-description-extended")).Select(binding => binding with { Label = "介绍" }), 1, 42, 112), 0, 1);
+        if (item != null && semanticSnapshot != null)
+            left.Controls.Add(CreateItemSemanticSummary(item, semanticSnapshot), 0, 2);
         var right = Rows((SizeType.Percent, 35), (SizeType.Percent, 65));
         right.Controls.Add(CreateCompactPreviewSurface(), 0, 0);
         right.Controls.Add(BuildEquipmentTypeEditor(), 0, 1);
@@ -873,7 +918,7 @@ public sealed partial class BusinessEditorPanel
             rawPage.Controls.Add(FieldsBlock("保留字节", itemFields.Where(binding => hidden.Contains(binding.Field.Name))
                 .Select(binding => binding with { Label = $"保留值（+0x{binding.Field.Offset:X2}）" }), 2, 115));
             rawPage.Controls.Add(new Label { Dock = DockStyle.Top, Height = 42, Padding = new Padding(8),
-                Text = "这些字节没有已确认的业务含义；可直接编辑，未修改时保留原值。" });
+                Text = "这里显示当前未选作主值的物理字段。修改后可能改变引擎的取值路径，未修改时保留原值。" });
         }
         BuildItemPermissions();
     }
@@ -890,7 +935,7 @@ public sealed partial class BusinessEditorPanel
             var current = ReadQueryItem(_id)?.Snapshot ?? ItemSemanticResolver.Resolve(binding.Document, binding.RowIndex);
             label.Text = current.Category switch
             {
-                ItemCategory.Accessory => "辅助装备：特殊效果值和适用兵种独立编辑，图鉴可勾选。保留值可在“原始字段”页编辑。",
+                ItemCategory.Accessory => $"辅助装备的特殊效果值取自 +0x{current.Semantics.Layout.EffectValueOffset:X2}。适用兵种独立编辑，辅助装备自身不显示 Lv/Exp。",
                 ItemCategory.Consumable => $"道具特效 0x{current.ActualEffectNumber:X2}：{ConsumableEffectCatalog.Resolve(current.ActualEffectNumber).Name}；参数由低、高字节组合，图鉴可勾选。",
                 ItemCategory.Weapon or ItemCategory.Armor => $"{current.Semantics.CategoryName}：初始属性、特殊效果值、能力成长和图鉴均可编辑。装备许可在“可装备部队”页设置。",
                 _ => "当前类别未确认；物理字段仍可编辑，保存保留未修改的原始字节。"
@@ -1110,6 +1155,9 @@ public sealed partial class BusinessEditorPanel
     private IReadOnlyList<IdNameOption>? JobAttributeOptions(TableDocument document, int attribute,
         TableFieldDefinition field)
     {
+        // 策略伤害（策伤比例）是连续数值，不是枚举；必须保持数值输入框，
+        // 否则默认分支会返回空列表并退化为没有选项的下拉框。
+        if (attribute == 6) return null;
         var choices = attribute switch
         {
             0 => new[] { new IdNameOption(0, "马蹄声"), new IdNameOption(1, "车轮声"), new IdNameOption(2, "脚步声"), new IdNameOption(3, "无声"), new IdNameOption(4, "引擎声"), new IdNameOption(5, "预设1"), new IdNameOption(6, "预设2") },
@@ -1136,7 +1184,7 @@ public sealed partial class BusinessEditorPanel
         try
         {
             options.AddRange(ReadCache.GetOrCreateData<IReadOnlyList<IdNameOption>>("business-item-effect-pool",
-                [new("$external"), new("item-effect-names-low"), new("item-effect-names-high"), new("item-effect-names-66")],
+                [new("$external"), new("item-effect-names-low"), new("item-effect-names-high"), new("item-effect-names-ext"), new("item-effect-names-66")],
                 () => new EffectNamePoolService().Read(_workspace, EffectNameChannel.Item)
                     .Where(item => item.EffectId != 255)
                     .Select(item => new IdNameOption(item.EffectId, item.Name)).ToArray(),

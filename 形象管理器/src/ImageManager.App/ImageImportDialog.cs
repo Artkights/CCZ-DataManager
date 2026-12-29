@@ -48,6 +48,8 @@ public sealed class ImageImportDialog : Form
     private string? _lastFolder;
     private string _sourcePreviewNotice = "";
 
+    public int? ConfirmedOrphanFront { get; init; }
+
     public ImageImportDialog(ProjectProfile project, ImageResourceDescriptor resource, ImageImportOperation operation,
         IReadOnlyList<LogicalImageAsset>? targets = null, IImageImportPreparationService? preparation = null)
     {
@@ -608,7 +610,8 @@ public sealed class ImageImportDialog : Form
         try
         {
             var format = (_outputFormat.SelectedItem as FormatChoice)?.Format ?? ImageImportOutputFormat.Bmp;
-            var prepared = await _preparation.PrepareAsync(new ImageImportRequest(_project, _resource, _operation, assignments, format), cancellation.Token);
+            var prepared = await _preparation.PrepareAsync(new ImageImportRequest(_project, _resource, _operation, assignments, format)
+                { ConfirmedOrphanFront = ConfirmedOrphanFront }, cancellation.Token);
             if (_closed || IsDisposed || cancellation.IsCancellationRequested || revision != _revision) { prepared.Dispose(); return; }
             _prepared = prepared; _preparedRevision = revision;
             _confirm.Enabled = prepared.CanCommit && prepared.Plan != null;

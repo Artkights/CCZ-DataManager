@@ -82,12 +82,20 @@ public static class TitleLabelPatch
         0x83, 0xC0, 0x2C, 0x39, 0x45, 0xF0, 0x73, 0x20
     };
 
+    private static readonly byte[] Hit64 =
+    {
+        0x81, 0x7D, 0xF4, 0xB0, 0x01, 0x00, 0x00, 0x76, 0x43,
+        0x81, 0x7D, 0xF4, 0x60, 0x02, 0x00, 0x00, 0x73, 0x3A,
+        0x6B, 0xC0, 0x40, 0x83, 0xC0, 0x58, 0x3B, 0x45, 0xF0, 0x77, 0x2F,
+        0x83, 0xC0, 0x2C, 0x39, 0x45, 0xF0, 0x73, 0x27
+    };
+
     /// <summary>按 EXE 长度切换 6.5 / 6.6（信奈）站点表；6.6 站点仅 +7 平移，Hit 区间 1B0..260。</summary>
     public static void Configure(byte[] exe)
     {
-        if (exe.Length == 1_166_336)
+        if (exe.Length != 1_213_440 && exe.Length != 1_145_856 && exe.Length != 1_162_240)
         {
-            ExpectedLength = 1_166_336;
+            ExpectedLength = exe.Length;
             SiteCRva = 0x4C6C;
             GateRva = 0x4C36;
             HitSiteRva = 0x4D07;
@@ -98,6 +106,21 @@ public static class TitleLabelPatch
             CurrentC = OriginalC;
             CurrentGate = OriginalGate;
             CurrentHit = Hit66;
+            CurrentState = OriginalState;
+        }
+        else if (exe.Length == 1_145_856 || exe.Length == 1_162_240)
+        {
+            ExpectedLength = 1_145_856;
+            SiteCRva = 0x4C65;
+            GateRva = 0x4C2F;
+            HitSiteRva = 0x4D0A;
+            StateRva = 0x4C44;
+            ReturnCRva = 0x4C72;
+            HitReturnRva = 0x4D2F;
+            MissReturnRva = 0x4D56;
+            CurrentC = OriginalC;
+            CurrentGate = OriginalGate;
+            CurrentHit = Hit64;
             CurrentState = OriginalState;
         }
         else

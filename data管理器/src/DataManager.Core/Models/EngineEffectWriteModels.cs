@@ -8,6 +8,7 @@ public sealed class EngineEffectWriteRequest
     public int EffectId { get; init; }
     public string? NewName { get; init; }
     public byte? NewSuffix { get; init; }
+    public byte? NewItemSuffix { get; init; }
     public string? NewDescription { get; init; }
     public IReadOnlyDictionary<uint, EngineEffectCallEdit> NewCalls { get; init; } =
         new Dictionary<uint, EngineEffectCallEdit>();
@@ -43,6 +44,7 @@ public sealed class EngineEffectWriteChange
     public uint? ExpectedTarget { get; init; }
     public string? ExpectedName { get; init; }
     public int? ExpectedSuffix { get; init; }
+    public int? ExpectedItemSuffix { get; init; }
     public string? ExpectedDescription { get; init; }
 }
 
@@ -52,6 +54,7 @@ public enum EngineEffectWriteChangeKind
     Description,
     Push,
     Entry,
+    ItemSuffix,
     NativeAdapter
 }
 

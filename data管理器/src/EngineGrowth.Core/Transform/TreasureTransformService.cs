@@ -101,9 +101,17 @@ public sealed class TreasureTransformService
         switch (Base.Version)
         {
             case EngineVersion.V65:
-                if (level >= 7)
+                bool extended = Base.HasExtended65Formula;
+                if (effect == 0x1F && Base.HasIncrementedMultiplier)
                 {
-                    value = Transform65(effect, value, level);
+                    value *= level + 1;
+                    source = "原版公式";
+                }
+                else if ((extended && effect is 0x1F or 0x55 or 0x2F) ||
+                         (level >= 7 && !IsSpecial64(effect) && !(Base.Has51Exemption && effect == 0x51)
+                          && !(extended && effect is 0x5C or 0x64)))
+                {
+                    value = extended ? Transform65(effect, value, level) : Transform64(effect, value);
                     source = "原版公式";
                 }
                 if (level >= 10 && coverage != 0xFE)
@@ -120,8 +128,10 @@ public sealed class TreasureTransformService
                 }
                 else if (effect == 0x1F)
                 {
-                    value *= level;
+                    value *= Base.HasIncrementedMultiplier ? level + 1 : level;
                     source = "原版公式";
+                    if (Base.HasIncrementedMultiplier && ((level + 1) & 255) >= 11 && coverage != 0xFE)
+                    { value = coverage; source = "覆盖表"; }
                 }
                 else if (level >= 18)
                 {
@@ -131,13 +141,14 @@ public sealed class TreasureTransformService
                 }
                 break;
             case EngineVersion.V66:
-                if (effect == 0x1F) { value *= level + 1; source = "原版公式"; }
-                if (level >= 16)
+                if (effect == Base.Multiplier66) { value *= level + 1; source = "原版公式"; }
+                else if (level >= Base.Scale66)
                 {
                     value = Transform66(effect, value, extraMode);
                     source = "原版公式";
                 }
-                if (level >= 18 && coverage != 0xFE)
+                bool bypass = Base.SkipSpecialCoverage66 && effect is 0x33 or 0x32 or 0x36 or 0x42 or 0x46;
+                if (!bypass && level >= Base.Coverage66 && coverage != 0xFE)
                 {
                     value = coverage;
                     source = "覆盖表";
@@ -153,7 +164,7 @@ public sealed class TreasureTransformService
         0x55 => value * (level + 1),
         0x2F => value * level + 30,
         0x5C or 0x64 => value,
-        0x33 when value == 4 => 7,
+        0x33 => value == 4 ? 7 : value,
         0x32 => value * 2,
         0x36 or 0x42 or 0x46 => value + 1,
         _ => value * 3 / 2
@@ -161,7 +172,7 @@ public sealed class TreasureTransformService
 
     private static int Transform64(int effect, int value) => effect switch
     {
-        0x33 when value == 4 => 7,
+        0x33 => value == 4 ? 7 : value,
         0x32 => value * 2,
         0x36 or 0x42 or 0x46 => value + 1,
         _ => value * 3 / 2
@@ -172,7 +183,7 @@ public sealed class TreasureTransformService
         switch (effect)
         {
             case 0x72: return value * 3 / 4;
-            case 0x33 when value == 4: return 7;
+            case 0x33: return value == 4 ? 7 : value;
             case 0x32: return value * 2;
             case 0x36 or 0x42 or 0x46: return value + 1;
         }

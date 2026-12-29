@@ -62,7 +62,8 @@ public static class ItemSemanticResolver
         var effect = ByteAt(layout.EffectValueOffset);
         var growth = ByteAt(layout.GrowthOffset);
         var suitable = ByteAt(layout.SuitableJobOffset);
-        var reserved = semantics.Category == ItemCategory.Accessory ? ByteAt(0x16) :
+        var spare = layout.EffectValueOffset == 0x16 ? 0x15 : 0x16;
+        var reserved = semantics.Category == ItemCategory.Accessory ? ByteAt(spare) :
             semantics.Category == ItemCategory.Consumable ? ByteAt(0x17) : null;
         var gallery = ByteAt(layout.GalleryOffset) ?? 0;
         var fields = new List<ItemSemanticField>();
@@ -72,7 +73,7 @@ public static class ItemSemanticResolver
         if (effect.HasValue) Add("特殊效果值", layout.EffectValueOffset!.Value, effect, semantics.Category != ItemCategory.Unknown, "Profile 物理字段");
         if (growth.HasValue) Add("能力成长", layout.GrowthOffset!.Value, growth, true, "Profile 物理字段");
         if (suitable.HasValue) Add("适用兵种", layout.SuitableJobOffset!.Value, suitable, true, "原始字节与山贼国庆五例核对；255=所有兵种");
-        if (reserved.HasValue) Add("空/保留", semantics.Category == ItemCategory.Accessory ? 0x16 : 0x17, reserved, true, "原始字段页编辑，未修改则保留");
+        if (reserved.HasValue) Add("空/保留", semantics.Category == ItemCategory.Accessory ? spare : 0x17, reserved, true, "原始字段页编辑，未修改则保留");
         Add("图鉴", layout.GalleryOffset, gallery, true, "Profile 物理字段；勾选框写入0/1");
         var diagnostics = new List<string>();
         if (semantics.Category == ItemCategory.Unknown) diagnostics.Add("当前类别未确认；仍允许编辑物理字段，保留未修改字节。");

@@ -29,12 +29,18 @@ public sealed class EngineTransformPanel : UserControl
         var body = GrowthEditorLayout.WeightedRows(4, 4, 2);
         body.Controls.Add(GrowthEditorLayout.Section("等级规则（灰色=原版默认）", _rules, _add, _delete), 0, 0);
         body.Controls.Add(GrowthEditorLayout.Section("效果预览", _preview), 0, 1);
-        body.Controls.Add(GrowthEditorLayout.Section("引用装备", _references), 0, 2);
+        body.Controls.Add(GrowthEditorLayout.Section("引用装备（选择预览，同号共享规则）", _references), 0, 2);
         Controls.Add(body);
         _rules.CurrentCellDirtyStateChanged += (_, _) => { if (!_binding) { _dirty = true; PendingChangesChanged?.Invoke(this, EventArgs.Empty); } };
         _rules.CellEndEdit += (_, _) => { if (!_binding) Flush(); };
         _rules.DataError += (_, e) => { e.ThrowException = false; _errors.SetError(_rules, "请输入有效整数。"); };
         _rules.SelectionChanged += (_, _) => UpdateButtons();
+        _references.SelectedIndexChanged += (_, _) =>
+        {
+            if (_binding || _dirty || _rules.IsCurrentCellInEditMode) return;
+            UpdatePreview();
+            RefreshNativeRows();
+        };
         _add.Click += (_, _) => AddRule();
         _delete.Click += (_, _) => DeleteRule();
     }
@@ -56,6 +62,9 @@ public sealed class EngineTransformPanel : UserControl
         var slot = _draft?.Slots.FirstOrDefault(slot => slot.Id == _effect);
         var selected = _rules.CurrentCell?.RowIndex ?? -1;
         _binding = true;
+        _rules.SuspendLayout();
+        _references.BeginUpdate();
+        _preview.SuspendLayout();
         try
         {
             _rules.Rows.Clear(); _references.Items.Clear(); _preview.Rows.Clear();
@@ -65,7 +74,8 @@ public sealed class EngineTransformPanel : UserControl
                 if (_draft != null)
                     foreach (var rule in _draft.NativeDefaultStages(slot.Id).OrderByDescending(stage => stage.Level))
                         AddNativeRow(rule);
-                foreach (var item in slot.Refs) _references.Items.Add($"#{item.Id}  {item.Name} · {item.CategoryName}");
+                foreach (var item in slot.Refs) _references.Items.Add($"#{item.Id}  {item.Name} · {item.CategoryName} · 初值 {item.EffectValue}");
+                if (slot.Refs.Count > 0) _references.SelectedIndex = 0;
                 if (slot.Refs.Count == 0) _references.Items.Add("（没有装备引用）");
                 if (_draft != null)
                     foreach (var row in _draft.Preview(slot.Id)) _preview.Rows.Add(row.Level, row.Value);
@@ -73,7 +83,13 @@ public sealed class EngineTransformPanel : UserControl
             if (selected >= 0 && _rules.Rows.Count > 0) _rules.CurrentCell = _rules.Rows[Math.Min(selected, _rules.Rows.Count - 1)].Cells[0];
             _dirty = false;
         }
-        finally { _binding = false; }
+        finally
+        {
+            _preview.ResumeLayout();
+            _references.EndUpdate();
+            _rules.ResumeLayout();
+            _binding = false;
+        }
         UpdateButtons();
     }
 
@@ -103,7 +119,7 @@ public sealed class EngineTransformPanel : UserControl
     {
         _preview.Rows.Clear();
         if (_draft == null || _effect == null) return;
-        foreach (var row in _draft.Preview(_effect.Value)) _preview.Rows.Add(row.Level, row.Value);
+        foreach (var row in _draft.Preview(_effect.Value, _references.SelectedIndex)) _preview.Rows.Add(row.Level, row.Value);
     }
 
     private void ScheduleNativeRowRefresh()
@@ -128,7 +144,7 @@ public sealed class EngineTransformPanel : UserControl
         {
             for (var index = _rules.Rows.Count - 1; index >= 0; index--)
                 if (IsNativeRow(_rules.Rows[index])) _rules.Rows.RemoveAt(index);
-            foreach (var rule in _draft.NativeDefaultStages(_effect.Value).OrderByDescending(stage => stage.Level))
+            foreach (var rule in _draft.NativeDefaultStages(_effect.Value, _references.SelectedIndex).OrderByDescending(stage => stage.Level))
                 AddNativeRow(rule);
             if (selected >= 0 && selected < _rules.Rows.Count) _rules.CurrentCell = _rules.Rows[selected].Cells[0];
         }

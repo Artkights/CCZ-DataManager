@@ -17,7 +17,10 @@ public sealed record ItemTypeSemantics(int TypeValue, ItemCategory Category, boo
     public string? PermissionColumn => PermissionSlot is { } slot ? ItemTypeService.EquipmentColumns[slot] : null;
 
     /// <summary>Physical byte meanings used by the business editor.</summary>
-    public ItemSemanticLayout Layout => ItemTypeService.GetLayout(Category);
+    public int? AccessoryValueOffset { get; init; }
+    public ItemSemanticLayout Layout => AccessoryValueOffset == 0x16
+        ? ItemTypeService.GetLayout(Category) with { EffectValueOffset = 0x16, Evidence = "当前引擎扩展辅助特效取 +0x16，适用兵种仍为 +0x17" }
+        : ItemTypeService.GetLayout(Category);
 }
 
 public sealed record ItemSemanticLayout(
@@ -50,7 +53,11 @@ public static class ItemTypeService
         var row = document.Data.Rows[rowIndex];
         var type = Convert.ToInt32(row["宝物类型"], CultureInfo.InvariantCulture);
         var effect = Convert.ToInt32(row["装备特效号"], CultureInfo.InvariantCulture);
-        return ResolveValues(document, rowIndex, type, effect);
+        var result = ResolveValues(document, rowIndex, type, effect);
+        if (result.Category != ItemCategory.Accessory || document.AccessoryRule == AccessoryRule.Standard) return result;
+        var selector = result.IsCategoryMarker ? effect : type;
+        return result with { AccessoryValueOffset = document.AccessoryRule.Offset(selector,
+            Convert.ToInt32(row["装备特效值"], CultureInfo.InvariantCulture)) };
     }
 
     internal static ItemTypeSemantics ResolveValues(TableDocument document, int rowIndex, int type, int effect)

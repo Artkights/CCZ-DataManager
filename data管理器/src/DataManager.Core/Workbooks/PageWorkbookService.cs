@@ -62,7 +62,8 @@ public sealed class PageWorkbookService(ProjectWorkspace workspace)
         if (manifest.Page != kind.ToString()) throw new InvalidDataException("工作簿不属于当前业务页。");
         if (!LayoutRevisionCompatibility.IsCompatible(workspace.RootPath, manifest.Profile, manifest.Variant,
             manifest.Layout, workspace.ActiveProfile.LayoutRevision)) throw new InvalidDataException("布局修订不兼容；请重新导出或使用一键迁移。");
-        var current = _registry.Build(kind).ToDictionary(d => d.Key, StringComparer.Ordinal);
+        var registeredKeys = manifest.Datasets?.Where(dataset => dataset != null).Select(dataset => dataset.Key).ToHashSet(StringComparer.Ordinal);
+        var current = _registry.Build(kind, registeredKeys).ToDictionary(d => d.Key, StringComparer.Ordinal);
         if (manifest.Datasets == null || manifest.Datasets.Any(d => d == null) ||
             manifest.Datasets.GroupBy(d => d.Key).Any(g => g.Count() != 1) ||
             !RegisteredDatasetsMatch())
@@ -186,7 +187,10 @@ public sealed class PageWorkbookService(ProjectWorkspace workspace)
         ArgumentNullException.ThrowIfNull(preview);
         if (preview.ProjectIdentity != Identity) throw new InvalidDataException("项目已切换，导入预览已过期。");
         if (preview.ChangedCells == 0) return 0;
-        var page = _registry.Build(preview.Page);
+        // Only the datasets touched by the proposals are needed to revalidate after the confirm
+        // dialog; materializing every dataset of the page again was pure overhead for big pages.
+        var page = _registry.Build(preview.Page,
+            preview.Proposals.Select(proposal => proposal.Dataset).ToHashSet(StringComparer.Ordinal));
         // The preview is a proposal, not a lock. Recheck every edited cell after the confirmation dialog.
         var current = page.ToDictionary(d => d.Key, StringComparer.Ordinal);
         var currentRows = new Dictionary<string, Dictionary<string, WorkbookRow>>(StringComparer.Ordinal);

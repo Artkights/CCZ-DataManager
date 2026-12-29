@@ -54,13 +54,20 @@ public sealed class CsvService
         // intentionally hidden from the DataTable. Derived UI summaries are
         // excluded because they do not belong to the on-disk schema.
         var fields = document.Definition.Fields.Where(field => field.Size > 0).ToArray();
+        // Resolve the destination columns once so the per-cell read does not repeat a
+        // name-based DataColumn lookup for every row and field.
+        var idColumn = document.Data.Columns.Contains("ID") ? document.Data.Columns["ID"] : null;
+        var fieldColumns = fields.Select(field => document.Data.Columns.Contains(field.Name) ? document.Data.Columns[field.Name] : null).ToArray();
         builder.AppendLine(string.Join(',', new[] { CsvDisplayNameRegistry.IdColumnName }
             .Concat(fields.Select(field => Escape(CsvDisplayNameRegistry.GetColumnName(field))))));
         for (var rowIndex = 0; rowIndex < document.Data.Rows.Count; rowIndex++)
         {
             var row = document.Data.Rows[rowIndex];
-            builder.AppendLine(string.Join(',', new[] { Escape(Convert.ToString(row["ID"], CultureInfo.InvariantCulture) ?? string.Empty) }
-                .Concat(fields.Select(field => Escape(Convert.ToString(GetFieldValue(document, rowIndex, field), CultureInfo.InvariantCulture) ?? string.Empty)))));
+            var values = new string[fields.Length];
+            for (var index = 0; index < fields.Length; index++)
+                values[index] = Escape(Convert.ToString(GetFieldValue(document, rowIndex, row, fields[index], fieldColumns[index]), CultureInfo.InvariantCulture) ?? string.Empty);
+            var idText = idColumn == null ? string.Empty : Convert.ToString(row[idColumn], CultureInfo.InvariantCulture) ?? string.Empty;
+            builder.AppendLine(string.Join(',', new[] { Escape(idText) }.Concat(values)));
         }
         File.WriteAllText(path, builder.ToString(), new UTF8Encoding(true));
     }
@@ -95,7 +102,17 @@ public sealed class CsvService
         if (headers.Count(CsvDisplayNameRegistry.IsIdHeader) > 1) throw new InvalidDataException("CSV 编号列重复映射：不能同时提供 ID 和编号。");
         var useId = matchById && headers.Any(CsvDisplayNameRegistry.IsIdHeader);
         var idIndex = headers.FindIndex(CsvDisplayNameRegistry.IsIdHeader);
-        var idLookup = document.Data.Rows.Cast<DataRow>().ToDictionary(row => Convert.ToInt32(row["ID"], CultureInfo.InvariantCulture));
+        // Precompute both the row lookup and its physical index once; DataRowCollection.IndexOf
+        // is itself O(rows), so calling it inside the per-cell loop made large imports O(rows²*fields).
+        var idLookup = new Dictionary<int, DataRow>(document.Data.Rows.Count);
+        var idToIndex = new Dictionary<int, int>(document.Data.Rows.Count);
+        for (var rowIndex = 0; rowIndex < document.Data.Rows.Count; rowIndex++)
+        {
+            var existingRow = document.Data.Rows[rowIndex];
+            var existingId = Convert.ToInt32(existingRow["ID"], CultureInfo.InvariantCulture);
+            idLookup[existingId] = existingRow;
+            idToIndex[existingId] = rowIndex;
+        }
         var changes = new List<CsvChange>();
         var usedIds = new HashSet<int>();
         var skipped = 0;
@@ -107,6 +124,7 @@ public sealed class CsvService
             if (useId && values.All(string.IsNullOrWhiteSpace)) continue;
             if (values.Count != headers.Count) throw new InvalidDataException($"CSV 第 {imported + 2} 行列数不一致。");
             DataRow row;
+            int rowIndex;
             if (useId)
             {
                 if (!int.TryParse(values[idIndex], NumberStyles.Integer, CultureInfo.InvariantCulture, out var id))
@@ -115,11 +133,13 @@ public sealed class CsvService
                 }
                 if (!usedIds.Add(id)) throw new InvalidDataException($"CSV 包含重复 ID：{id}");
                 if (!idLookup.TryGetValue(id, out row!)) throw new InvalidDataException($"ID={id} 不存在。");
+                rowIndex = idToIndex[id];
             }
             else
             {
                 if (imported >= document.Data.Rows.Count) throw new InvalidDataException("CSV 行数超过当前表。");
-                row = document.Data.Rows[imported];
+                rowIndex = imported;
+                row = document.Data.Rows[rowIndex];
             }
 
             var rowChanges = new List<CsvChange>();
@@ -139,7 +159,7 @@ public sealed class CsvService
                     FieldKind.UInt8 or FieldKind.UInt16 => typeof(int),
                     _ => typeof(string)
                 };
-                var oldValue = GetFieldValue(document, document.Data.Rows.IndexOf(row), field);
+                var oldValue = GetFieldValue(document, rowIndex, row, field, column);
                 // Unchanged legacy bytes can contain values outside a newly
                 // documented enum/range. A full exported file must still be
                 // importable without reinterpreting those values.
@@ -150,7 +170,7 @@ public sealed class CsvService
                     throw new InvalidDataException($"CSV {document.Definition.DisplayName} 第 {imported + (hasMetadata ? 3 : 2)} 条记录 ID={row["ID"]} 字段“{field.ExportName}”：{ex.Message}", ex);
                 }
                 if (ValuesEqual(oldValue, converted)) continue;
-                rowChanges.Add(new CsvChange(document.Data.Rows.IndexOf(row), field.Name, oldValue, converted));
+                rowChanges.Add(new CsvChange(rowIndex, field.Name, oldValue, converted));
             }
             changes.AddRange(rowChanges);
             imported++;
@@ -184,12 +204,12 @@ public sealed class CsvService
         return Convert.ChangeType(value, targetType, CultureInfo.InvariantCulture);
     }
 
-    private object? GetFieldValue(TableDocument document, int rowIndex, TableFieldDefinition field)
+    private object? GetFieldValue(TableDocument document, int rowIndex, DataRow row, TableFieldDefinition field, DataColumn? column)
     {
         if (IsDocumentedForgeAlias(document, field)) return GetProjectedForgeAlias(document, rowIndex, field);
-        if (document.Data.Columns.Contains(field.Name))
+        if (column != null)
         {
-            var value = document.Data.Rows[rowIndex][field.Name];
+            var value = row[column];
             return value == DBNull.Value ? null : value;
         }
         var rowOffset = checked((int)(document.Definition.DataOffset + (long)rowIndex * document.Definition.RowSize));
@@ -257,7 +277,9 @@ public sealed class CsvService
 
     private static int Score(string text, DataTable table)
     {
-        var records = Parse(text);
+        // Only the header row decides which candidate encoding looks like this table, so stop
+        // parsing after a few records instead of scanning the entire file a second/third time.
+        var records = Parse(text, 3);
         var header = records.FirstOrDefault() ?? [];
         if (header.FirstOrDefault() == MetadataMarker) header = records.Skip(1).FirstOrDefault() ?? [];
         return header.Count(value => CsvDisplayNameRegistry.IsIdHeader(value) || table.Columns.Contains(value) ||
@@ -296,7 +318,7 @@ public sealed class CsvService
         return rows;
     }
 
-    private static string Escape(string value)
+    internal static string Escape(string value)
     {
         var escaped = value.Replace("\"", "\"\"", StringComparison.Ordinal);
         return escaped.IndexOfAny([',', '"', '\r', '\n']) >= 0 ? $"\"{escaped}\"" : escaped;

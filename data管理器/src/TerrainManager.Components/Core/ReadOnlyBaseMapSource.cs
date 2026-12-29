@@ -28,7 +28,7 @@ public sealed class ReadOnlyBaseMapSource
 
     public IReadOnlyCollection<string> ReadOnlyPaths => _readOnlyPaths;
 
-    /// <summary>只读载入底图尺寸（读进内存流后立即释放文件锁）。</summary>
+    /// <summary>仅读取底图尺寸，像素在选中地图时载入。</summary>
     public static bool TryReadDimensions(string path, out int width, out int height)
     {
         width = height = 0;
@@ -36,10 +36,7 @@ public sealed class ReadOnlyBaseMapSource
         {
             if (!File.Exists(path)) return false;
             using var fs = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read);
-            using var ms = new MemoryStream();
-            fs.CopyTo(ms);
-            ms.Position = 0;
-            using var image = Image.FromStream(ms);
+            using var image = Image.FromStream(fs, useEmbeddedColorManagement: false, validateImageData: false);
             width = image.Width;
             height = image.Height;
             return width > 0 && height > 0;

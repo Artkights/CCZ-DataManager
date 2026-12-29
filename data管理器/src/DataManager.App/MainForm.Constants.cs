@@ -23,6 +23,7 @@ public sealed partial class MainForm
         _grid.Visible = false;
         _engineDetail.Visible = false;
         _engineItemAssignments.Visible = false;
+        _engineSelectorAssignments.Visible = false;
         _engineJobAssignments.Visible = false;
         _enginePersonAssignments.Visible = false;
         _engineSubTabs.Visible = true;

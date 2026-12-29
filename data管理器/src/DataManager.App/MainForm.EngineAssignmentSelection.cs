@@ -21,7 +21,7 @@ public sealed partial class MainForm
         {
             var selector = draft.ItemSelectorTargets.GetValueOrDefault(item.Id, item.Selector);
             return item.SelectorFileOffset >= 0 && (!item.NeedsSpecialType || draft.SpecialItemIds.Contains(item.Id)) &&
-                selector != 255 && effect.ItemSelectors.Contains(selector);
+                selector != 255 && (effect.ItemSelectors.Contains(selector) || effect.SharedSelector == selector);
         }).Select(item => item.Display).ToArray();
     }
 
@@ -48,7 +48,9 @@ public sealed partial class MainForm
             if (owners.Count > 0 && !ConfirmEngineAssignment(
                     "特效已被分配",
                     "该特效已分配给：" + string.Join("、", owners) + Environment.NewLine +
-                    "继续后，双击将把该特效的装备渠道转移到当前宝物的实际特效号。是否继续？" + Environment.NewLine +
+                    (EngineSubpage == EnginePage.Items && _engineItemBySelector.Checked && _engineSelectedSelector is { } selector
+                        ? $"继续后，双击将把该特效的装备渠道转移到 selector 0x{selector:X2}。是否继续？"
+                        : "继续后，双击将把该特效的装备渠道转移到当前宝物的实际特效号。是否继续？") + Environment.NewLine +
                     "本次选择不会新增草稿。")) return false;
         }
         else if (effect.IsJobPoolFull)
@@ -94,6 +96,9 @@ public sealed partial class MainForm
     {
         var raw = item?.Value is { } value ? "N=" + value : "N 未确认";
         var writable = item?.ValueFileOffset is >= 0 && item.Value != null;
+        if (effect.Kind == EngineEffectAssignmentKind.StaticStat && effect.PersonalEffectId is 165 or 166 &&
+            item?.AccessoryRule is { } rule && rule != DataManager.Core.Domain.AccessoryRule.Standard)
+            return new(raw, "辅助装备等级加成按当前引擎读取。" + item.ValueSource, writable);
         if (effect.Kind is EngineEffectAssignmentKind.NativeHp or EngineEffectAssignmentKind.NativeMp)
             return new(raw, "原生数值路径读取宝物共享 N；" + item?.ValueSource, writable);
         var modes = effect.BindingPoints.Select(point => point.ValueMode).Distinct().ToArray();

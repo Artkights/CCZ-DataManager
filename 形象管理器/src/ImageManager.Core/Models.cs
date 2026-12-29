@@ -68,6 +68,7 @@ public enum ImagePageCapabilities
     BackgroundToggle = 1 << 11,
     SPreviewSelector = 1 << 12,
     SceneTerrainEdit = 1 << 13,
+    PortraitFrame = 1 << 14,
     Standard = Add | Delete | Replace | Export | PixelEdit | BatchRename | Documentation,
     CharacterRs = Standard | Play | AllFrames | ReferenceAtlas | IdleFilter | BackgroundToggle,
     CharacterS = CharacterRs | SPreviewSelector,

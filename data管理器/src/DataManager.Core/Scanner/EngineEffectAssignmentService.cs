@@ -1,4 +1,4 @@
-﻿using System.Buffers.Binary;
+using System.Buffers.Binary;
 using System.Data;
 using System.Globalization;
 using DataManager.Core.Binary;
@@ -37,9 +37,48 @@ public sealed partial class EngineEffectAssignmentService
             effects.Add(NativeRow("native:mp", "提高MP", EngineEffectAssignmentKind.NativeMp, native.MpCurrentSelector, items));
         }
         else diagnostics.Add("原生 HP/MP 绑定适配器未通过当前引擎结构校验；未开放改绑。");
+        var itemSlots = new EffectNamePoolService().Read(workspace, EffectNameChannel.Item).ToArray();
+        var itemNames = itemSlots
+            .Where(slot => slot.EffectId is >= 0 and <= 254 && !string.IsNullOrWhiteSpace(slot.Name))
+            .GroupBy(slot => slot.EffectId)
+            .ToDictionary(group => group.Key, group => group.First().Name, EqualityComparer<int>.Default);
+        var itemSlotIds = itemSlots.Select(slot => slot.EffectId)
+            .Where(id => id is >= 0 and < 255).Distinct().Order().ToArray();
+        var knownAliases = BuildKnownEffectAliases(effects, itemNames);
+        if (knownAliases.Count > 0)
+        {
+            var aliasesByEffect = knownAliases
+                .GroupBy(alias => alias.EffectKey, StringComparer.Ordinal)
+                .ToDictionary(group => group.Key, group => group.Select(alias => alias.Name).Distinct(StringComparer.Ordinal).ToArray(), StringComparer.Ordinal);
+            effects = effects.Select(effect => aliasesByEffect.TryGetValue(effect.Key, out var aliases)
+                ? effect with { Aliases = aliases }
+                : effect).ToList();
+        }
+        var itemEffectAliases = knownAliases
+            .GroupBy(alias => alias.Selector)
+            .ToDictionary(group => group.Key, group => group.First().EffectKey);
+        var itemEffectAliasGroups = knownAliases
+            .GroupBy(alias => alias.Selector)
+            .ToDictionary(group => group.Key, group => (IReadOnlyList<string>)group.Select(alias => alias.EffectKey).Distinct(StringComparer.Ordinal).ToArray());
+        var sharedSelector = itemNames.FirstOrDefault(pair => pair.Value == "缮甲利兵");
+        if (sharedSelector.Value != null && sharedSelector.Key == 0x80)
+        {
+            effects = effects.Select(effect => effect.PersonalEffectId is 165 or 166
+                ? effect with { SharedSelector = 0x80 }
+                : effect).ToList();
+        }
+        var knownItemSelectors = report.Effects.SelectMany(row => row.CallSiteDetails.Concat(row.DerivedCallDetails)
+                .Concat(row.TableCallDetails).Concat(row.LoopCallDetails))
+            .Concat(report.UnassignedCalls).Concat(report.DerivedCalls).Concat(report.TableCalls).Concat(report.LoopCalls)
+            .Where(call => call.Pattern != EngineEffectCallPattern.EngineInternal && call.ItemEffectId != null)
+            .Select(call => call.ItemEffectId!.Value).Concat(effects.SelectMany(effect => effect.ItemSelectors))
+            .Distinct().Order().ToArray();
+        var selectors = BuildSelectors(items, itemNames, itemSlotIds, knownItemSelectors);
         return new EngineEffectAssignmentCatalog
         {
             ExePath = report.ExePath, ExeSha256 = report.ExeSha256, Items = items, Jobs = jobs, Persons = persons, Effects = effects,
+            Selectors = selectors, ItemEffectNames = itemNames, ItemEffectAliases = itemEffectAliases,
+            ItemEffectAliasGroups = itemEffectAliasGroups, ItemEffectSlotIds = itemSlotIds,
             JobLayoutVerified = layout.Verified, JobLayout = layout, JobLayoutEvidence = layout.Evidence,
             PersonLayoutVerified = layout.Verified, PersonLayout = layout,
             PersonLayoutEvidence = layout.Verified
@@ -48,13 +87,64 @@ public sealed partial class EngineEffectAssignmentService
             JobMatchMode = layout.ExactMode ? "当前文件初始化为精确兵种；运行时开关可改为同族继承。" :
                 "当前文件初始化为同族且分配ID≤实际ID；运行时开关可改为精确兵种。",
             NativeSupported = native.IsSupported, Diagnostics = diagnostics,
-            KnownItemSelectors = report.Effects.SelectMany(row => row.CallSiteDetails.Concat(row.DerivedCallDetails)
-                    .Concat(row.TableCallDetails).Concat(row.LoopCallDetails))
-                .Concat(report.UnassignedCalls).Concat(report.DerivedCalls).Concat(report.TableCalls).Concat(report.LoopCalls)
-                .Where(call => call.Pattern != EngineEffectCallPattern.EngineInternal && call.ItemEffectId != null)
-                .Select(call => call.ItemEffectId!.Value).Concat(effects.SelectMany(effect => effect.ItemSelectors))
-                .Distinct().Order().ToArray()
+            KnownItemSelectors = knownItemSelectors
         };
+    }
+
+    private sealed record KnownEffectAlias(int Selector, string Name, string EffectKey);
+
+    private static IReadOnlyList<KnownEffectAlias> BuildKnownEffectAliases(
+        IReadOnlyList<EngineEffectAssignmentEffect> effects,
+        IReadOnlyDictionary<int, string> itemNames)
+    {
+        var nameSlot = itemNames.FirstOrDefault(pair => pair.Value is "缮甲利兵" or "利兵");
+        if (string.IsNullOrWhiteSpace(nameSlot.Value)) return [];
+        var result = new List<KnownEffectAlias>();
+        var blade = effects.FirstOrDefault(effect => effect.Name == "锋刃" && effect.PersonalEffectId == 165);
+        var armor = effects.FirstOrDefault(effect => effect.Name == "缮甲" && effect.PersonalEffectId == 166);
+        if (nameSlot.Value == "缮甲利兵")
+        {
+            if (blade != null) result.Add(new KnownEffectAlias(nameSlot.Key, nameSlot.Value, blade.Key));
+            if (armor != null) result.Add(new KnownEffectAlias(nameSlot.Key, nameSlot.Value, armor.Key));
+        }
+        else if (blade != null)
+        {
+            result.Add(new KnownEffectAlias(nameSlot.Key, nameSlot.Value, blade.Key));
+        }
+        return result;
+    }
+
+    private static IReadOnlyList<EngineEffectSelectorEntity> BuildSelectors(
+        IReadOnlyList<EngineEffectItemEntity> items,
+        IReadOnlyDictionary<int, string> itemNames,
+        IReadOnlyList<int> itemSlotIds,
+        IReadOnlyList<int> knownSelectors)
+    {
+        var groups = items
+            .Where(item => item.SelectorFileOffset >= 0 && item.Selector is > 0 and < 255)
+            .GroupBy(item => item.Selector)
+            .ToDictionary(group => group.Key, group => group.Select(item => item.Id).Distinct().Order().ToArray());
+        var result = new Dictionary<int, EngineEffectSelectorEntity>();
+
+        string NameFor(int selector) => itemNames.TryGetValue(selector, out var name) && !string.IsNullOrWhiteSpace(name)
+            ? name : "未命名（空槽）";
+        void Add(int selector, IReadOnlyList<int> itemIds, bool active, string source)
+        {
+            if (selector is <= 0 or >= 255) return;
+            result.TryAdd(selector, new EngineEffectSelectorEntity(selector, NameFor(selector), itemIds, active, source));
+        }
+
+        foreach (var pair in groups.OrderBy(pair => pair.Key))
+            Add(pair.Key, pair.Value, true, "物品 selector");
+        foreach (var selector in itemSlotIds.Order())
+            Add(selector, [], false, "名称槽（空槽）");
+        foreach (var selector in knownSelectors.Order())
+            Add(selector, [], false, "仅被引擎效果引用");
+        var unassigned = items.Where(item => item.SelectorFileOffset >= 0 && item.Selector == 255)
+            .Select(item => item.Id).Distinct().Order().ToArray();
+        if (unassigned.Length > 0)
+            result[255] = new EngineEffectSelectorEntity(255, "未分配", unassigned, true, "物品 selector=255（未分配）");
+        return result.Values.OrderBy(selector => selector.Selector).ToArray();
     }
 
     public EngineEffectAssignmentDraft CreateDraft(EngineEffectAssignmentCatalog catalog) => new(catalog);
@@ -73,8 +163,40 @@ public sealed partial class EngineEffectAssignmentService
         var selector = item == null ? 255 : draft.ItemSelectorTargets.GetValueOrDefault(itemId, item.Selector);
         return item == null || selector == 255 || item.SelectorFileOffset < 0 ||
             item.NeedsSpecialType && !draft.SpecialItemIds.Contains(itemId) ? [] :
-            GetEffects(draft).Where(effect => effect.ItemPoolVisible && effect.ItemSelectors.Contains(selector)).ToArray();
+            GetEffects(draft).Where(effect => effect.ItemPoolVisible &&
+                (effect.ItemSelectors.Contains(selector) || effect.SharedSelector == selector)).ToArray();
     }
+
+    /// <summary>The selector an item currently reports, including staged item-field changes.</summary>
+    public int EffectiveSelector(EngineEffectAssignmentDraft draft, EngineEffectItemEntity item)
+        => draft.ItemSelectorTargets.GetValueOrDefault(item.Id, item.Selector);
+
+    // Resolve against the staged selector, even when binding and value edits occur in either order.
+    public EngineEffectItemEntity EffectiveItem(EngineEffectAssignmentDraft draft, EngineEffectItemEntity item)
+    {
+        int selector = EffectiveSelector(draft, item);
+        if (item.AccessoryRule != AccessoryRule.Standard)
+        {
+            int offset = item.AccessoryRule.Offset(selector, item.Value16);
+            item = item with { ValueFileOffset = item.SelectorFileOffset - 0x11 + offset,
+                ValueSource = $"{Path.GetFileName(item.FilePath)} 第{item.Id}行 +0x{offset:X2}（当前引擎辅助特效）" };
+        }
+        return item with { Selector = selector, Value = draft.ItemValues.TryGetValue(item.Id, out int value) ? value : item.Value };
+    }
+
+    /// <summary>All items belonging to one selector group, including ordinary equipment staged for conversion.</summary>
+    public IReadOnlyList<EngineEffectItemEntity> GetSelectorItems(EngineEffectAssignmentDraft draft, int selector)
+        => draft.Catalog.Items
+            .Where(item => item.SelectorFileOffset >= 0 && EffectiveSelector(draft, item) == selector)
+            .OrderBy(item => item.Id)
+            .ToArray();
+
+    /// <summary>Effects whose equipment selector currently matches the selected selector group.</summary>
+    public IReadOnlyList<EngineEffectAssignmentEffect> GetSelectorAssignments(EngineEffectAssignmentDraft draft, int selector)
+        => selector is < 0 or > 254
+            ? []
+            : GetEffects(draft).Where(effect => effect.ItemPoolVisible &&
+                (effect.ItemSelectors.Contains(selector) || effect.SharedSelector == selector)).ToArray();
 
     public IReadOnlyList<EngineEffectAssignmentEffect> GetJobAssignments(EngineEffectAssignmentDraft draft, int jobId)
         => GetEffects(draft).Where(effect => effect.JobSlots.Any(slot => !slot.IsFree &&
@@ -97,11 +219,16 @@ public sealed partial class EngineEffectAssignmentService
             if (staticId is < 0 or > 254) return EngineEffectAssignmentStageResult.Failed("特效号超出 0..254。");
             if (staticId < 26 && item.Category != "辅助装备")
                 return EngineEffectAssignmentStageResult.Failed("低于 26 的特效号只写入辅助装备的装备号字段，避免覆盖武器/防具类型标记。");
+            // Static effects use the item selector; ordinary even-type equipment
+            // must be converted to the odd special-type variant before 0x40B4E1
+            // will accept the slot 0/1 selector.
+            if (item.NeedsSpecialType) draft.SpecialItemIds.Add(itemId);
+            var targetSelector = effect.SharedSelector ?? staticId;
             draft.ItemTargets.Remove(effectKey);
-            if (item.Selector == staticId) draft.ItemSelectorTargets.Remove(itemId);
-            else draft.ItemSelectorTargets[itemId] = staticId;
+            if (item.Selector == targetSelector) draft.ItemSelectorTargets.Remove(itemId);
+            else draft.ItemSelectorTargets[itemId] = targetSelector;
             return EngineEffectAssignmentStageResult.Done(
-                $"静态数值特效按宝物装备号生效：{item.Name} 装备号 {item.Selector} → {staticId}。");
+                $"静态数值特效按宝物装备号生效：{item.Name} 装备号 {item.Selector} → {targetSelector}。");
         }
         var selector = draft.ItemSelectorTargets.GetValueOrDefault(itemId, item.Selector);
         if (selector == 255 || item.NeedsSpecialType && !draft.ItemSelectorTargets.ContainsKey(itemId))
@@ -128,6 +255,67 @@ public sealed partial class EngineEffectAssignmentService
                 "静态数值特效按宝物装备号生效；解绑请把对应宝物的装备号改成其他值，本次不写任何字节。");
         }
         return StageItemTarget(draft, effectKey, 255);
+    }
+
+    /// <summary>Bind a SharedLookup effect group to an existing selector group.</summary>
+    public EngineEffectAssignmentStageResult StageSelectorBind(EngineEffectAssignmentDraft draft, string effectKey, int selector)
+    {
+        var effect = draft.Catalog.Effects.FirstOrDefault(effect => effect.Key == effectKey);
+        if (effect?.CanBindItem != true) return EngineEffectAssignmentStageResult.Failed(effect?.ItemReadOnlyReason ?? "未找到可绑定的特效。");
+        if (effect.Kind == EngineEffectAssignmentKind.StaticStat)
+            return EngineEffectAssignmentStageResult.Failed("静态数值型效果号就是 selector，不能作为效果绑定；请逐件修改宝物的 selector。");
+        if (selector is <= 0 or >= 255)
+            return EngineEffectAssignmentStageResult.Failed("当前 selector 不能作为效果绑定目标（0/255 为特殊值）。");
+        return StageItemTarget(draft, effectKey, selector);
+    }
+
+    /// <summary>Unbind a SharedLookup effect group from its current selector.</summary>
+    public EngineEffectAssignmentStageResult StageSelectorUnbind(EngineEffectAssignmentDraft draft, string effectKey)
+    {
+        var effect = draft.Catalog.Effects.FirstOrDefault(effect => effect.Key == effectKey);
+        if (effect?.CanBindItem != true) return EngineEffectAssignmentStageResult.Failed(effect?.ItemReadOnlyReason ?? "未找到可解绑的特效。");
+        if (effect.Kind == EngineEffectAssignmentKind.StaticStat)
+            return EngineEffectAssignmentStageResult.Failed("静态数值型效果不能在此解绑；请在拥有宝物表中逐件修改 selector。");
+        return StageItemTarget(draft, effectKey, 255);
+    }
+
+    /// <summary>Assign a static-value effect by changing all owner-item selectors to its effect id.</summary>
+    public EngineEffectAssignmentStageResult StageSelectorStaticBind(EngineEffectAssignmentDraft draft, string effectKey, int selector)
+    {
+        var effect = draft.Catalog.Effects.FirstOrDefault(effect => effect.Key == effectKey);
+        if (effect?.Kind != EngineEffectAssignmentKind.StaticStat)
+            return EngineEffectAssignmentStageResult.Failed("该效果不是静态数值型，不能使用静态 selector 分配。");
+        if (effect.CanBindItem != true)
+            return EngineEffectAssignmentStageResult.Failed(effect.ItemReadOnlyReason ?? "该静态效果当前不可写。");
+        if (effect.PersonalEffectId is not { } staticId)
+            return EngineEffectAssignmentStageResult.Failed("静态效果缺少特效号。");
+        var owners = GetSelectorItems(draft, selector);
+        if (owners.Count == 0)
+            return EngineEffectAssignmentStageResult.Failed("当前 selector 组没有宝物，无法写入静态效果；请先给宝物分配该 selector。");
+        var blocked = owners.Where(item => item.SelectorFileOffset < 0).ToArray();
+        if (blocked.Length > 0)
+            return EngineEffectAssignmentStageResult.Failed("当前 selector 组包含没有已验证 selector 字段的宝物，无法写入静态效果。");
+        var targetSelector = effect.SharedSelector ?? staticId;
+        foreach (var item in owners)
+        {
+            if (item.NeedsSpecialType) draft.SpecialItemIds.Add(item.Id);
+            draft.ItemSelectorTargets[item.Id] = targetSelector;
+        }
+        return EngineEffectAssignmentStageResult.Done(
+            $"静态效果 {effect.Name}：将 {owners.Count} 件宝物的 selector 改为 0x{targetSelector:X2}（共享 selector）。");
+    }
+
+    /// <summary>Stage an explicit item-selector change from the selector owner table.</summary>
+    public EngineEffectAssignmentStageResult StageItemSelector(EngineEffectAssignmentDraft draft, int itemId, int selector)
+    {
+        var item = draft.Catalog.Items.FirstOrDefault(item => item.Id == itemId);
+        if (item == null) return EngineEffectAssignmentStageResult.Failed("当前宝物不存在。");
+        if (item.SelectorFileOffset < 0) return EngineEffectAssignmentStageResult.Failed("该物品没有已验证的 selector 字段。");
+        if (item.NeedsSpecialType) return EngineEffectAssignmentStageResult.Failed("普通装备请先在“按宝物”视图分配效果，转换为特殊装备后再修改 selector。");
+        if (selector is < 0 or > 254) return EngineEffectAssignmentStageResult.Failed("selector 超出 0..254。");
+        if (item.Selector == selector) draft.ItemSelectorTargets.Remove(itemId);
+        else draft.ItemSelectorTargets[itemId] = selector;
+        return EngineEffectAssignmentStageResult.Done($"宝物 {item.Name} 的 selector：{item.Selector} → {selector}。");
     }
 
     private static EngineEffectAssignmentStageResult StageItemTarget(EngineEffectAssignmentDraft draft, string key, int target)
@@ -307,6 +495,9 @@ public sealed partial class EngineEffectAssignmentService
                     relative is { } valueOffset ? $"{Path.GetFileName(document.FilePath)} 第{id}行 +0x{valueOffset:X2}；等级计算/开关路径另见消费者证据" : "未确认真实值来源", [])
                 {
                     ValueFileOffset = offset, FilePath = document.FilePath,
+                    AccessoryRule = semantic.Category == ItemCategory.Accessory ? document.AccessoryRule : AccessoryRule.Standard,
+                    Value15 = document.OriginalFileBytes[checked((int)rowOffset + 0x15)],
+                    Value16 = document.OriginalFileBytes[checked((int)rowOffset + 0x16)],
                     SelectorFileOffset = supported ? rowOffset + (ordinaryEquipment ? 0x12 : 0x11) : -1,
                     TypeFileOffset = supported && ordinaryEquipment ? rowOffset + 0x11 : -1,
                     TypeValue = semantic.TypeValue,

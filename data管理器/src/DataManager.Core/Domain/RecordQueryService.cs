@@ -1,9 +1,11 @@
+using System.Collections.ObjectModel;
 using System.Data;
 using System.Diagnostics;
 using System.Globalization;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using System.Security.Cryptography;
+using System.Text;
 using DataManager.Core.Csv;
 using DataManager.Core.Editing;
 using DataManager.Core.Models;
@@ -53,11 +55,60 @@ public sealed record RecordQueryScope(string Key, IReadOnlyList<RecordQueryField
 public sealed class RecordQuerySnapshot
 {
     private readonly IReadOnlyDictionary<string, string[][]> _values;
+    private readonly string[][][] _columns;
+    private string[][]? _identity;
 
     internal RecordQuerySnapshot(RecordPresentation[] records, IReadOnlyDictionary<string, string[][]> values)
     {
         Records = Array.AsReadOnly(records);
         _values = values;
+        // The value dictionary is immutable for the life of the snapshot, so materialize its
+        // column array once instead of on every Filter call.
+        _columns = values.Values.ToArray();
+    }
+
+    // Built lazily: column-only queries never touch the identity strings, while name/ID/all
+    // queries reuse the per-record Display/Id/Name text without rebuilding it per token.
+    private string[][] Identity
+    {
+        get
+        {
+            if (_identity is { } cached) return cached;
+            var identity = new string[Records.Count][];
+            for (var index = 0; index < identity.Length; index++)
+            {
+                var record = Records[index];
+                identity[index] = [record.Display, record.Id.ToString(CultureInfo.InvariantCulture), record.Name ?? string.Empty];
+            }
+            return _identity = identity;
+        }
+    }
+
+    private string[]? _searchAll;
+
+    // "All properties" queries otherwise scan every column of every row for every token. Joining
+    // each row's values once (with a separator that cannot appear in user text) makes each token a
+    // single Contains call over that row instead of a nested per-column loop.
+    private string[] SearchAll
+    {
+        get
+        {
+            if (_searchAll is { } cached) return cached;
+            var search = new string[Records.Count];
+            for (var row = 0; row < search.Length; row++)
+            {
+                var builder = new StringBuilder();
+                foreach (var column in _columns)
+                {
+                    foreach (var value in column[row])
+                    {
+                        builder.Append(value).Append('\u0001');
+                    }
+                }
+                search[row] = builder.ToString();
+            }
+            return _searchAll = search;
+        }
     }
 
     public IReadOnlyList<RecordPresentation> Records { get; }
@@ -74,7 +125,6 @@ public sealed class RecordQuerySnapshot
             .Where(condition => condition.Tokens.Length != 0).ToArray();
         cancellationToken.ThrowIfCancellationRequested();
         if (active.Length == 0) return Records;
-        var columns = _values.Values.ToArray();
         var compiled = active.Select(condition => (condition.FieldKey, condition.Tokens,
             Values: condition.FieldKey is { } key && _values.TryGetValue(key, out var column) ? column : null)).ToArray();
         if (compiled.Any(condition => !string.IsNullOrWhiteSpace(condition.FieldKey) &&
@@ -95,14 +145,11 @@ public sealed class RecordQuerySnapshot
                     var found = false;
                     if (all || identityOnly)
                     {
-                        identity ??= [Records[row].Display, Records[row].Id.ToString(CultureInfo.InvariantCulture), Records[row].Name ?? string.Empty];
+                        identity ??= Identity[row];
                         found = Contains(identity, token);
                     }
                     if (!found && all)
-                    {
-                        foreach (var column in columns)
-                            if (Contains(column[row], token)) { found = true; break; }
-                    }
+                        found = SearchAll[row].Contains(token, StringComparison.OrdinalIgnoreCase);
                     else if (!found && !identityOnly) found = Contains(condition.Values![row], token);
                     if (!found) { matches = false; break; }
                 }
@@ -132,6 +179,7 @@ public sealed class RecordQueryService(ProjectWorkspace workspace)
 
     private sealed record FieldIndex(TableDocument Document, long SchemaVersion, IReadOnlyDictionary<string, TableFieldDefinition> Fields);
     private readonly Dictionary<string, FieldIndex> _fields = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<string, (TableDocument Document, long Schema, RecordQueryScope Scope)> _tableScopes = new(StringComparer.OrdinalIgnoreCase);
     private static readonly AsyncLocal<ReadSession?> _session = new();
     private static readonly ConditionalWeakTable<RecordQueryField, BindingIdentity> BindingIdentities = new();
     private static long _nextBindingIdentity;
@@ -199,10 +247,17 @@ public sealed class RecordQueryService(ProjectWorkspace workspace)
     public RecordQueryScope TableScope(TableDocument document)
     {
         ArgumentNullException.ThrowIfNull(document);
+        var key = document.Definition.Key;
+        var schema = Cache.GetSchemaRevision(document);
+        if (_tableScopes.TryGetValue(key, out var cached) &&
+            ReferenceEquals(cached.Document, document) && cached.Schema == schema)
+            return cached.Scope;
         var fields = new List<RecordQueryField> { IdentityField() };
         foreach (var definition in document.Definition.Fields)
-            if (PhysicalField([document.Definition.Key], definition.Name) is { } field) fields.Add(field);
-        return new($"table:{document.Definition.Key}", fields);
+            if (PhysicalField([key], definition.Name) is { } field) fields.Add(field);
+        var scope = new RecordQueryScope($"table:{key}", fields);
+        _tableScopes[key] = (document, schema, scope);
+        return scope;
     }
 
     public RecordQuerySnapshot BuildSnapshot(RecordQueryScope scope, IReadOnlyList<RecordPresentation> records)
@@ -218,7 +273,7 @@ public sealed class RecordQueryService(ProjectWorkspace workspace)
         var values = new Dictionary<string, string[][]>(StringComparer.Ordinal);
         cancellationToken.ThrowIfCancellationRequested();
         var groups = RequestedBindings(scope, requestedFieldKeys);
-        var recordKey = RecordKey(capturedRecords);
+        var recordKey = RecordKey(records);
         var previousSession = _session.Value;
         using var session = new ReadSession(workspace, Cache);
         _session.Value = session;
@@ -227,7 +282,7 @@ public sealed class RecordQueryService(ProjectWorkspace workspace)
             foreach (var bindings in groups)
             {
                 cancellationToken.ThrowIfCancellationRequested();
-                var key = ColumnKey(scope.Key, bindings, recordKey);
+                var key = ColumnKey(scope.Key, bindings, recordKey, Cache.GetVersion(Dependencies(bindings)));
                 if (Cache.TryGetColumn(key, out var existing)) { values[bindings[0].Key] = existing; continue; }
                 var captured = new string[capturedRecords.Length][];
                 for (var index = 0; index < capturedRecords.Length; index++)
@@ -274,7 +329,7 @@ public sealed class RecordQueryService(ProjectWorkspace workspace)
         var groups = RequestedBindings(scope, requestedFieldKeys);
         var dependencies = Dependencies(groups.SelectMany(group => group));
         var initialVersion = Cache.GetVersion(dependencies);
-        var recordKey = RecordKey(capturedRecords);
+        var recordKey = RecordKey(records);
         var values = new Dictionary<string, string[][]>(StringComparer.Ordinal);
         var slice = Stopwatch.StartNew();
         var previousSession = _session.Value;
@@ -285,7 +340,7 @@ public sealed class RecordQueryService(ProjectWorkspace workspace)
             foreach (var bindings in groups)
             {
                 cancellationToken.ThrowIfCancellationRequested();
-                var key = ColumnKey(scope.Key, bindings, recordKey);
+                var key = ColumnKey(scope.Key, bindings, recordKey, Cache.GetVersion(Dependencies(bindings)));
                 if (Cache.TryGetColumn(key, out var existing))
                 {
                     values[bindings[0].Key] = existing;
@@ -333,17 +388,33 @@ public sealed class RecordQueryService(ProjectWorkspace workspace)
         return captured.Any(field => field.Dependencies == null) ? null : captured.SelectMany(field => field.Dependencies!).Distinct().ToArray();
     }
 
-    private string ColumnKey(string scopeKey, RecordQueryField[] bindings, string recordKey)
+    private string ColumnKey(string scopeKey, RecordQueryField[] bindings, string recordKey, string version)
     {
         // Explicit dependencies declare stable field semantics. Undeclared custom readers get an
         // instance token, preventing accidental reuse after replacing a same-key callback.
         var bindingKey = string.Join(",", bindings.Where(field => field.Dependencies == null)
             .Select(field => BindingIdentities.GetValue(field, static _ => new()).Value));
         var fieldKey = bindings[0].Key;
-        return $"column:{scopeKey.Length}:{scopeKey}:{fieldKey.Length}:{fieldKey}:{bindingKey}:{Cache.GetVersion(Dependencies(bindings))}:{recordKey}";
+        return $"column:{scopeKey.Length}:{scopeKey}:{fieldKey.Length}:{fieldKey}:{bindingKey}:{version}:{recordKey}";
     }
 
+    private static readonly ConditionalWeakTable<object, string> RecordKeyCache = new();
+
     private static string RecordKey(IReadOnlyList<RecordPresentation> records)
+    {
+        // Navigation records are immutable ReadOnlyCollection instances and are reused across
+        // repeated queries; memoize by identity so we do not re-hash the same id list every time.
+        if (records is ReadOnlyCollection<RecordPresentation> readOnly)
+        {
+            if (RecordKeyCache.TryGetValue(readOnly, out var cached)) return cached;
+            var computed = ComputeRecordKey(readOnly);
+            RecordKeyCache.Add(readOnly, computed);
+            return computed;
+        }
+        return ComputeRecordKey(records);
+    }
+
+    private static string ComputeRecordKey(IReadOnlyList<RecordPresentation> records)
     {
         var ids = new int[records.Count];
         for (var index = 0; index < ids.Length; index++) ids[index] = records[index].Id;

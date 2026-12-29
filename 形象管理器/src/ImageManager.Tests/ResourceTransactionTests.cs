@@ -97,7 +97,7 @@ internal static class ResourceTransactionTests
         var service = new ImageMutationService(history);
         MutationPlan Plan() => new(Guid.NewGuid().ToString("N"), MutationKind.Replace, "双文件",
             [new(first, Archive([8, 8]), "one"), new(second, Archive([9, 9]), "two")], [], false);
-        var journal = Path.Combine(history.BackupRoot(profile), "History", "history.jsonl");
+        var journal = Path.Combine(history.V3Root(profile), "ledger", "events-00000001.jsonl");
         Directory.CreateDirectory(Path.GetDirectoryName(journal)!);
         File.WriteAllText(journal, "");
         using (var locked = new FileStream(journal, FileMode.Open, FileAccess.Read, FileShare.Read))
@@ -148,7 +148,8 @@ internal static class ResourceTransactionTests
             File.WriteAllBytes(snapshot, [1, 2, 3]);
             File.WriteAllBytes(path, [8, 8, 8]);
             return new HistoryTarget { TargetPath = path, SnapshotPath = snapshot, BeforeExists = true,
-                BeforeLength = 3, BeforeSha256 = HistoryService.HashFile(snapshot) };
+                BeforeLength = 3, BeforeSha256 = HistoryService.HashFile(snapshot),
+                AfterExists = true, AfterLength = 3, AfterSha256 = HistoryService.HashFile(path) };
         }
         var unlocked = Target("unlocked.bin");
         var locked = Target("locked.bin");
@@ -174,7 +175,7 @@ internal static class ResourceTransactionTests
         var history = new HistoryService(Path.Combine(root, "history-rename"));
         var rename = new BatchRenameService(history);
         RenamePlan Plan() => rename.Preview(folder, new RenameRule("a", "b", "", "", null, false, true));
-        var journal = Path.Combine(history.BackupRoot(profile), "History", "history.jsonl");
+        var journal = Path.Combine(history.V3Root(profile), "ledger", "events-00000001.jsonl");
         Directory.CreateDirectory(Path.GetDirectoryName(journal)!);
         File.WriteAllText(journal, "");
         using (var locked = new FileStream(journal, FileMode.Open, FileAccess.Read, FileShare.Read))
