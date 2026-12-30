@@ -51,7 +51,7 @@ public static class RsFileImportTests
         var movement = Candidate(preview, "Unit_mov.e5");
         var raw = movement.ReadDecoded(242);
         Require(raw.Length == 48 * 528 + 2 && raw[^2] == 0x5a && raw[^1] == 0xa5, "RAW8 两字节尾部丢失。");
-        Require(raw[0] == 1 && raw[1] == 4 && raw[2] == 0 && raw[3] == 0,
+        Require(raw[0] == 1 && raw[1] == 0 && raw[2] == 0 && raw[3] == 0,
             "RAW8 量化或透明阈值不符合整合包规则：" + string.Join(",", raw.Take(4)));
         Require(movement.ReadDecoded(241).SequenceEqual(E5Archive.OpenFresh(fixture.Paths[0]).ReadDecoded(241)) &&
                 movement.ReadDecoded(243).SequenceEqual(E5Archive.OpenFresh(fixture.Paths[0]).ReadDecoded(243)),
@@ -59,12 +59,12 @@ public static class RsFileImportTests
         var movRow = preview.Rows.Single(row => row.Role == "mov");
         Require(movRow.After!.GetPixel(0, 0).ToArgb() == Color.FromArgb(255, 100, 0, 0).ToArgb(),
             "RAW8 预览展示的是量化前素材。");
-        Require(movRow.After.GetPixel(1, 0).A == 255 && movRow.After.GetPixel(2, 0).A == 0,
+        Require(movRow.After.GetPixel(1, 0).A == 0 && movRow.After.GetPixel(2, 0).A == 0,
             "RAW8 的 F700FF/阈值透明预览错误。");
         Require(movRow.Notes.Contains(Path.Combine(fixture.Root, "tsb"), StringComparison.Ordinal), "结果未记录实际调色板来源。");
         var attack = Candidate(preview, "Unit_atk.e5").ReadDecoded(242);
-        Require(attack[0] == 'B' && attack[1] == 'M' && BinaryPrimitives.ReadUInt16LittleEndian(attack.AsSpan(28, 2)) == 32,
-            "BMP 目标没有按整合包规则重新编码为 BMP32。");
+        Require(attack[0] == 'B' && attack[1] == 'M' && BinaryPrimitives.ReadUInt16LittleEndian(attack.AsSpan(28, 2)) == 24,
+            "BMP 目标没有按整合包规则重新编码为 BMP24。");
         var special = Candidate(preview, "Unit_spc.e5").ReadDecoded(242);
         Require(IsPng(special) && preview.Rows.Single(row => row.Role == "spc").After!.GetPixel(1, 0).A == 0,
             "PNG 目标输出或真彩 F700FF 透明阈值错误。");
@@ -111,13 +111,13 @@ public static class RsFileImportTests
         {
             Require(bmp.CanCommit, Errors(bmp));
             var payload = Candidate(bmp, "Unit_atk.e5").ReadDecoded(242);
-            Require(payload[0] == 'B' && payload[1] == 'M' && BinaryPrimitives.ReadUInt16LittleEndian(payload.AsSpan(28)) == 32,
-                "S显式BMP未按现有动作条路径写入BMP32。");
-            var topSecondPixel = BinaryPrimitives.ReadInt32LittleEndian(payload.AsSpan(10)) + (768 - 1) * 64 * 4 + 4;
+            Require(payload[0] == 'B' && payload[1] == 'M' && BinaryPrimitives.ReadUInt16LittleEndian(payload.AsSpan(28)) == 24,
+                "S显式BMP未按现有动作条路径写入BMP24。");
+            var topSecondPixel = BinaryPrimitives.ReadInt32LittleEndian(payload.AsSpan(10)) + (768 - 1) * 64 * 3 + 3;
             Require(payload[topSecondPixel] == 255 && payload[topSecondPixel + 1] == 0 && payload[topSecondPixel + 2] == 247 &&
                     bmp.Rows.Single().After!.GetPixel(1, 0).ToArgb() == Color.FromArgb(247, 0, 255).ToArgb() &&
                     bmp.Rows.Single().After!.GetPixel(0, 0).ToArgb() == Color.FromArgb(240, 40, 80).ToArgb(),
-                "BMP32把透明清零成黑色，或非零alpha像素未按RGB实色写入。");
+                "BMP24把透明清零成黑色，或非零alpha像素未按RGB实色写入。");
         }
         using (var preserved = Selected(fixture.SResource, ImageImportOperation.Replace, ImageImportOutputFormat.Preserve, new ImageImportAssignment(fixture.S, "atk", atk)))
         {
@@ -153,7 +153,7 @@ public static class RsFileImportTests
         {
             Require(bmpR.CanCommit, Errors(bmpR));
             var payload = Candidate(bmpR, "Pmapobj.e5").ReadDecoded(3);
-            Require(payload[0] == 'B' && BinaryPrimitives.ReadUInt16LittleEndian(payload.AsSpan(28)) == 32, "标准R显式BMP未写入BMP32。");
+            Require(payload[0] == 'B' && BinaryPrimitives.ReadUInt16LittleEndian(payload.AsSpan(28)) == 24, "标准R显式BMP未写入BMP24。");
         }
         using (var preservedR = Selected(fixture.RResource, ImageImportOperation.Append, ImageImportOutputFormat.Preserve,
                    new ImageImportAssignment(null, "front", front), new ImageImportAssignment(null, "back", front)))

@@ -207,9 +207,8 @@ public sealed class EngineGrowthDraftService : IWorkspaceDraftParticipant
     {
         if (_transform == null) { _slots = []; return; }
         var game = _transform.Base;
-        int last = game.CoverageLast > 0 ? game.CoverageLast : 0x7E;
-        _slots = Enumerable.Range(game.CoverageFirst, Math.Max(0, last - game.CoverageFirst + 1))
-            .Where(id => _catalog.ForEffect(id).Count > 0 || _savedRules.ContainsKey(id) || _rules.ContainsKey(id) || _touchedEffects.Contains(id))
+        _slots = game.RuleIds
+            .Where(id => game.IsExtendedRule(id) || _catalog.ForEffect(id).Count > 0 || _savedRules.ContainsKey(id) || _rules.ContainsKey(id) || _touchedEffects.Contains(id))
             .Select(id => new EffectSlot
             {
                 Id = id, Name = game.EffectName(id), Coverage = game.ReadCoverage(id), Extra = game.ReadExtra(id),
@@ -220,7 +219,7 @@ public sealed class EngineGrowthDraftService : IWorkspaceDraftParticipant
     public void SetRules(int effectId, IReadOnlyList<RuleStage> stages)
     {
         if (!CanEditRules || _transform == null) throw new InvalidOperationException(RulesReadOnlyReason);
-        if (effectId < _transform.Base.CoverageFirst || effectId > _transform.Base.CoverageLast)
+        if (!_transform.Base.SupportsRule(effectId))
             throw new InvalidDataException("特效号不在当前质变表范围内。");
         GrowthPatchCoordinator.ValidateRules(stages);
         var before = Snapshot();

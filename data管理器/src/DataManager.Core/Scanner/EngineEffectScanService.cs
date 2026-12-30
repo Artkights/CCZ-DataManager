@@ -202,6 +202,7 @@ public sealed class EngineEffectScanService
                 HasItemNameSlot = itemNameById.TryGetValue(id, out var itemNameSlot),
                 ItemName = itemNameById.TryGetValue(id, out var resolvedItemName) ? resolvedItemName.Name : string.Empty,
                 ItemNameSlotOffset = itemNameById.TryGetValue(id, out var locatedItemSlot) ? locatedItemSlot.FileOffset : -1,
+                ItemSuffixWritable = itemSuffixById.GetValueOrDefault(id)?.IsWritable == true,
                 ItemSuffixByte = itemSuffixById.TryGetValue(id, out var itemSuffix) ? (byte)itemSuffix.TypeCode : null,
                 ItemSuffixLabel = itemSuffixById.TryGetValue(id, out var resolvedItemSuffix)
                     ? ItemEffectSuffixService.Name(resolvedItemSuffix.TypeCode, layout.Version) : string.Empty,

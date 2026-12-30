@@ -159,13 +159,26 @@ public sealed class EffectNamePoolService
         // ids >= 0x66; keep the same 16-byte fixed-slot format as 6.6 so the
         // existing editor can read the extension without moving legacy slots.
         var extension = workspace.Definitions.FirstOrDefault(item => item.Key.Equals("item-effect-names-ext", StringComparison.OrdinalIgnoreCase));
-        if (extension is { RowCount: > 0, RowSize: 16, DataOffset: >= 0 })
+        if (Is64(workspace) && TransformManager.App.GameBase.HasExtendedNames64(
+            new TransformManager.App.PeFile(ProjectFileLocator.Resolve(workspace.RootPath, "Ekd5.exe"))))
+        {
+            result.AddRange(ReadFixed(workspace, 0x80, 127, 0x9D9A0, "装备特效名称（扩展）",
+                "6.4 扩展名称查表入口及固定槽已验证").Select(slot => slot with { IsWritable = slot.OriginalBytes.Contains((byte)0) &&
+                    (slot.EffectId != 0xFE || !HasLegacyGrowthCode(slot.OriginalBytes)) }));
+        }
+        else if (extension is { RowCount: > 0, RowSize: 16, DataOffset: >= 0 })
         {
             result.AddRange(ReadFixed(workspace, 0x80, extension.RowCount, extension.DataOffset,
                 "装备特效名称（扩展）", "6.4/6.5 扩展固定 16 字节名称池 0x80-0xFE", false));
         }
         return result;
     }
+
+    // An early growth block could start at the first NUL of the last name.
+    // A name write must not overwrite that live code before migration.
+    private static bool HasLegacyGrowthCode(ReadOnlySpan<byte> slot) =>
+        slot.IndexOf(new byte[] { 0x0F,0xB6,0xD2,0x80,0x78,0xFE }) >= 0 ||
+        slot.IndexOf(new byte[] { 0x55,0x8B,0xEC,0x8B,0x45,0x08 }) >= 0;
 
     /// <summary>Validates a logical rename against the target native slot without writing any file.</summary>
     public EffectNameWritePreview PreviewItemName(ProjectWorkspace workspace, int effectId, string? newName)
@@ -180,7 +193,15 @@ public sealed class EffectNamePoolService
         var output = (byte[])current.Clone();
         if (slot.StorageKind == EffectNameStorageKind.FixedExeSlotPool)
         {
-            ValidateFixedItemPool66(workspace, current);
+            if (Is64(workspace))
+            {
+                if (!slot.IsWritable || effectId is < 0x80 or > 0xFE ||
+                    slot.FileOffset != 0x9D9A0 + (effectId - 0x80) * 16 ||
+                    !TransformManager.App.GameBase.HasExtendedNames64(new TransformManager.App.PeFile(slot.FilePath, current)) ||
+                    !current.AsSpan((int)slot.FileOffset, 16).SequenceEqual(slot.OriginalBytes))
+                    throw new InvalidDataException("6.4 扩展名称槽校验失败，请重新扫描。");
+            }
+            else ValidateFixedItemPool66(workspace, current);
             var next = EncodeFixedPreservingTail(slot.OriginalBytes, newName);
             next.CopyTo(output, checked((int)slot.FileOffset));
         }

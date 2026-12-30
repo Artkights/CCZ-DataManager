@@ -21,6 +21,8 @@ internal static class Program
         try
         {
             if (args.FirstOrDefault() == "--level-bind") { AccessoryAlignmentTests.RunLevelBind(args[1]); return 0; }
+            if (args.FirstOrDefault() == "--growth-space") { GrowthSpaceTests.Run(args[1], args[2]); return 0; }
+            if (args.FirstOrDefault() == "--extended64") { Extended64Tests.Run(args[1], args[2]); return 0; }
             if (args.FirstOrDefault() == "--engine-layout")
             {
                 EngineLayoutTests.Run(args[1], args[2]);

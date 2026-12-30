@@ -6,6 +6,13 @@ namespace ImageManager.Core;
 
 public sealed class DllBitmapResourceCodec : IResourceCodec
 {
+    internal static int IconBase(string path, int minimum)
+    {
+        var name = Path.GetFileName(path);
+        return name.Equals("Itemicon.dll", StringComparison.OrdinalIgnoreCase) ||
+               name.Equals("Mgcicon.dll", StringComparison.OrdinalIgnoreCase) ? 100 : minimum;
+    }
+
     public ResourceKind Kind => ResourceKind.DllBitmap;
     public bool CanHandle(ImageResourceDescriptor resource) => resource.Kind == Kind;
 
@@ -24,14 +31,15 @@ public sealed class DllBitmapResourceCodec : IResourceCodec
                 [new FrameDescriptor(resource.Key, resource.Paths.Single(), record.Id, 0, 1, "bitmap", "none",
                     record.Width, record.Height, record.Language)], Array.Empty<string>(), false, false,
                 $"原生 ID={record.Id}；{record.Width}x{record.Height}；独立位图，保留稀疏编号")).ToArray();
-        var baseId = preferred.Min(item => item.Id);
+        var baseId = IconBase(resource.Paths.Single(), preferred.Min(item => item.Id));
+        var lastId = preferred.Max(item => item.Id);
         var byId = preferred.ToDictionary(item => item.Id);
         var assets = new List<LogicalImageAsset>();
-        for (var logicalId = 0; ; logicalId++)
+        for (var logicalId = 0; baseId + logicalId * 2 <= lastId; logicalId++)
         {
             var smallId = baseId + logicalId * 2;
             var largeId = smallId + 1;
-            if (!byId.TryGetValue(smallId, out var small)) break;
+            if (!byId.TryGetValue(smallId, out var small)) continue;
             var hasLarge = byId.TryGetValue(largeId, out var large);
             var pair = new List<(DllBitmapRecord Record, string Label)> { (small, "small") };
             if (hasLarge) pair.Add((large!, "large"));
@@ -41,7 +49,6 @@ public sealed class DllBitmapResourceCodec : IResourceCodec
             assets.Add(new LogicalImageAsset(resource.Key, logicalId, $"{resource.DisplayName} {logicalId:000}",
                 resource.Category, Kind, frames, Array.Empty<string>(), false, false,
                 string.Join(" / ", frames.Select(frame => $"{(frame.Action == "small" ? "小图" : "大图")} ID={frame.ImageNumber}, {frame.Width}x{frame.Height}"))));
-            if (!hasLarge) break;
         }
         return assets;
     }

@@ -47,7 +47,9 @@ public static class ItemEffectSuffixService
         return NormalizeVersion(version) switch
         {
             "6.4" => ReadRange(bytes, SuffixTableOffset64, FirstEffectId, LastEffectId64, writable: true)
-                .Concat(HasSuffixExtension(bytes)
+                .Concat(HasComputedSuffix64(bytes)
+                    ? Enumerable.Range(0x80, 127).Select(id => new ItemEffectSuffixSlot(id, id is 0x82 or 0xAB or 0xAC ? 2 : 1))
+                    : HasSuffixExtension(bytes)
                     ? ReadRange(bytes, SuffixExtensionOffset64, ExtensionFirstEffectId64,
                         ExtensionLastEffectId64, writable: true, tableOffsetOverride: SuffixExtensionOffset64)
                     : [])
@@ -169,6 +171,14 @@ public static class ItemEffectSuffixService
         }
         return result;
     }
+
+    // 洗隋 computes the type from the normalized selector. 0x19940 is unused here.
+    private static bool HasComputedSuffix64(byte[] bytes) =>
+        bytes.Length > 0x615C1 &&
+        bytes.AsSpan(0x615BD, 5).SequenceEqual(Convert.FromHexString("E9C182FBFF")) &&
+        bytes.AsSpan(0x19883, 11).SequenceEqual(Convert.FromHexString("3C65760B2C66E98E440100")) &&
+        bytes.AsSpan(0x2DD1C, 5).SequenceEqual(Convert.FromHexString("E93F280000")) &&
+        bytes.AsSpan(0x30560, 31).SequenceEqual(Convert.FromHexString("B9010000003C02740C3C2B74083C2C0F852493FEFFB902000000E91A93FEFF"));
 
     private static bool HasSuffixExtension(byte[] bytes)
     {

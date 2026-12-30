@@ -109,6 +109,11 @@ internal static class Program
             Console.WriteLine($"结果：通过 {_passed}，失败 {_failed}，跳过 {_skipped}。");
             return _failed == 0 ? 0 : 1;
         }
+        if (args.Length == 3 && args[0] == "--image-roundtrip")
+        {
+            Run("实际基底导入编号、方向、颜色与相邻条目", () => ImportRoundTripTests.Run(args[1], args[2]));
+            return _failed == 0 ? 0 : 1;
+        }
         if (args.Contains("--image-file-import", StringComparer.Ordinal))
         {
             Run("多格式首帧解码与目标规格事务", ImageImportSourceDecoderTests.Run);

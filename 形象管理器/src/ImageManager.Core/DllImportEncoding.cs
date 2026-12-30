@@ -71,7 +71,7 @@ internal static class DllImportEncoding
                 var color = bitmap.GetPixel(x, y);
                 var old = ReadPixel(template, layout, x, y);
                 var transparent = color.A == 0;
-                if (color.ToArgb() == old.ToArgb()) continue;
+                if ((!iconKeys || layout.Bits != 8) && color.ToArgb() == old.ToArgb()) continue;
                 var row = layout.PixelOffset + (layout.TopFirst ? y : layout.Height - 1 - y) * layout.Stride;
                 if (layout.Bits == 8)
                 {
@@ -84,12 +84,14 @@ internal static class DllImportEncoding
                         for (var index = first; index < layout.Palette.Count; index++)
                         {
                             var candidate = layout.Palette[index];
+                            if (iconKeys && candidate.G == 0 && candidate.B == 255 && candidate.R is 0 or 247 or 255) continue;
                             var dr = color.R - candidate.R; var dg = color.G - candidate.G; var db = color.B - candidate.B;
                             var current = dr * dr + dg * dg + db * db;
                             if (current >= distance) continue;
                             distance = current; best = (byte)index;
                             if (current == 0) break;
                         }
+                        if (distance == int.MaxValue) throw new InvalidDataException("图标调色板缺少非透明颜色。");
                         colors[key] = best;
                     }
                     result[row + x] = best;

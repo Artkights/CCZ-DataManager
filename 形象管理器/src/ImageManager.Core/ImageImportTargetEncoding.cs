@@ -97,14 +97,18 @@ internal static class ImageImportTargetEncoding
             throw new InvalidDataException("RAW 导入目标必须是已确认像素区，可带合法两字节尾部。");
         if (palette.Count != 256) throw new InvalidDataException("RAW 文件导入需要有效的256色项目调色板。");
         var result = (byte[])original.Clone();
-        Quantize(image, palette, token).CopyTo(result, 0);
+        Quantize(image, palette, token, true).CopyTo(result, 0);
         return result;
     }
 
-    private static byte[] Quantize(Bitmap image, IReadOnlyList<Color> palette, CancellationToken token)
+    private static byte[] Quantize(Bitmap image, IReadOnlyList<Color> palette, CancellationToken token, bool raw = false)
     {
         if (palette.Count is < 1 or > 256) throw new InvalidDataException("目标调色板无效。");
         var pixels = ImageImportRasterNormalization.ReadArgbPixels(image);
+        var transparentIndex = 0;
+        if (!raw)
+            for (var i = 0; i < palette.Count; i++)
+                if (palette[i].R is 247 or 255 && palette[i].G == 0 && palette[i].B == 255) { transparentIndex = i; break; }
         var indexes = new byte[checked(image.Width * image.Height)];
         var cache = new Dictionary<int, byte>();
         for (var index = 0; index < indexes.Length; index++)
@@ -112,7 +116,7 @@ internal static class ImageImportTargetEncoding
             if (index % 1024 == 0) token.ThrowIfCancellationRequested();
             var at = index * 4;
             // Transparency wins even when the old slot happens to contain the same RGB.
-            if (pixels[at + 3] == 0) { indexes[index] = 0; continue; }
+            if (pixels[at + 3] == 0) { indexes[index] = (byte)transparentIndex; continue; }
             var b = pixels[at]; var g = pixels[at + 1]; var r = pixels[at + 2];
             var key = r << 16 | g << 8 | b;
             if (!cache.TryGetValue(key, out var best))
@@ -121,12 +125,14 @@ internal static class ImageImportTargetEncoding
                 for (var p = 0; p < palette.Count; p++)
                 {
                     var color = palette[p];
+                    if (raw && p == 0 || color.R is 247 or 255 && color.G == 0 && color.B == 255) continue;
                     var dr = r - color.R; var dg = g - color.G; var db = b - color.B;
                     var candidate = dr * dr + dg * dg + db * db;
                     if (candidate >= distance) continue;
                     distance = candidate; best = (byte)p;
                     if (candidate == 0) break;
                 }
+                if (distance == int.MaxValue) throw new InvalidDataException("调色板缺少非透明颜色。");
                 cache[key] = best;
             }
             indexes[index] = best;

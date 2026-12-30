@@ -51,7 +51,10 @@ public sealed partial class MainForm : IWorkspaceDraftParticipant
         {
             var draft = EnsureGrowthDraft();
             PopulateTransformList();
-            SetStatus(draft.CanEditRules ? "质变设定：按特效号编辑等级规则。" : "质变设定：" + draft.RulesReadOnlyReason, !draft.CanEditRules);
+            var hint = draft.Slots.Any(slot => slot.Id == 0xFE)
+                ? "质变设定 · 扩展号 0x80–0xFE 可预设规则，仅对引用该号的武器和防具生效。"
+                : "质变设定：按特效号编辑等级规则。";
+            SetStatus(draft.CanEditRules ? hint : "质变设定：" + draft.RulesReadOnlyReason, !draft.CanEditRules);
         }
         catch (Exception ex) { SetStatus("质变读取失败：" + ex.Message, true); }
     }

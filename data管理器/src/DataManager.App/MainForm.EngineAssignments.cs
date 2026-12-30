@@ -239,7 +239,8 @@ public sealed partial class MainForm
         else
             entities.AddRange(catalog.Items.Select(item => new EngineAssignmentEntityChoice(item.Id, item.Name)));
         var text = _engineEntityFilter.Text.Trim();
-        var choices = entities.Where(item => text.Length == 0 || item.ToString()!.Contains(text, StringComparison.OrdinalIgnoreCase)).ToArray();
+        var choices = entities.Where(item => text.Length == 0 || item.ToString()!.Contains(text, StringComparison.OrdinalIgnoreCase)
+            || item is EngineSelectorChoice choice && choice.Selector.ToString().Contains(text, StringComparison.Ordinal)).ToArray();
         _suppressEngineSelection = true;
         _entityList.BeginUpdate();
         try
@@ -370,11 +371,14 @@ public sealed partial class MainForm
         if (owners.Count == 0 && assignedRows.Length > 0)
             shared += " · 尚无宝物";
         var canRename = value is >= 0x1A and < 0xFF && catalog.ItemEffectSlotIds.Contains(value) &&
-            (value < 0x80 || _engineAssignmentReport?.EngineVersion == "6.6");
+            (value < 0x80 || catalog.WritableExtendedNames.Contains(value) || _engineAssignmentReport?.EngineVersion == "6.6");
         if (!canRename) shared += " · 名称只读";
+        var suffixSlot = catalog.ItemSuffixSlots.GetValueOrDefault(value);
+        if (suffixSlot is { IsWritable: false })
+            shared += $" · 后缀 {ItemEffectSuffixService.Name(suffixSlot.TypeCode, _engineAssignmentReport?.EngineVersion)}（引擎计算）";
         _engineSelectorAssignments.BindEntity($"宝物特效 · 0x{value:X2}：{name}", shared, ownerRows, assignedRows, poolRows,
             value != 255, canRename, HasEngineAssignmentChanges, catalog.ItemEffectNames,
-            ItemEffectSuffixService.IsWritable(_engineAssignmentReport?.EngineVersion ?? _workspace.ActiveProfile.Profile.Version));
+            suffixSlot?.IsWritable == true);
         SetStatus($"宝物特效号 0x{value:X2} · {owners.Count} 件宝物 · 已绑定 {assignedRows.Length} 项 · 可分配 {poolRows.Count(row => row.Selectable)} 项");
     }
 
@@ -592,9 +596,9 @@ public sealed partial class MainForm
             MessageBox.Show(this, "当前宝物特效号没有可编辑的物品特效名称槽。", "修改名称", MessageBoxButtons.OK, MessageBoxIcon.Information);
             return;
         }
-        if (HasAnyEngineChanges)
+        if (HasAnyEngineChanges || _growthDraft?.HasPendingChanges == true)
         {
-            MessageBox.Show(this, "请先保存或撤销引擎草稿，再修改宝物特效号名称。", "修改名称", MessageBoxButtons.OK, MessageBoxIcon.Information);
+            MessageBox.Show(this, "请先保存或撤销引擎及质变草稿，再修改宝物特效号名称。", "修改名称", MessageBoxButtons.OK, MessageBoxIcon.Information);
             return;
         }
         var current = _engineAssignmentCatalog?.ItemEffectNames.GetValueOrDefault(selector, string.Empty) ?? string.Empty;
@@ -603,6 +607,8 @@ public sealed partial class MainForm
         try
         {
             new EffectNamePoolService().WriteItemName(_workspace, selector, entered);
+            _growthDraft?.Reload();
+            RefreshBusinessResourcePickers();
             _engineAssignmentCatalog = null;
             _engineAssignmentFingerprint = null;
             _engineAssignmentDraft = null;
@@ -622,9 +628,9 @@ public sealed partial class MainForm
                 MessageBoxButtons.OK, MessageBoxIcon.Information);
             return;
         }
-        if (HasAnyEngineChanges)
+        if (HasAnyEngineChanges || _growthDraft?.HasPendingChanges == true)
         {
-            MessageBox.Show(this, "请先保存或撤销引擎草稿，再修改宝物特效号后缀。", "修改后缀",
+            MessageBox.Show(this, "请先保存或撤销引擎及质变草稿，再修改宝物特效号后缀。", "修改后缀",
                 MessageBoxButtons.OK, MessageBoxIcon.Information);
             return;
         }
@@ -667,6 +673,7 @@ public sealed partial class MainForm
                 MessageBox.Show(this, result.Message, "修改后缀失败", MessageBoxButtons.OK, MessageBoxIcon.Error);
                 return;
             }
+            _growthDraft?.Reload();
             _engineAssignmentCatalog = null;
             _engineAssignmentFingerprint = null;
             ShowEngineScanView(forceRescan: true);

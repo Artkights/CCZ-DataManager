@@ -129,7 +129,7 @@ internal static class RsImageFileImport
                     if (originalFormat != "RAW8") ImageImportRasterNormalization.RequireNoUnknownTail(original);
                     else if (original.Length != spec.Width * spec.Height && original.Length != spec.Width * spec.Height + 2)
                         throw new InvalidDataException("目标 RAW8 长度损坏，只允许完整像素区及可选的 2 字节尾部。");
-                    if (isS) ValidateSTarget(original, originalFormat, spec);
+                    ValidateStripTarget(original, originalFormat, spec);
                     if (!append) before = DecodePayload(original, originalFormat, spec, request.Project, token);
                 }
                 var notes = new List<string>();
@@ -149,8 +149,8 @@ internal static class RsImageFileImport
                 else
                 {
                     outputFormat = request.OutputFormat == ImageImportOutputFormat.Bmp ||
-                        request.OutputFormat == null && isS && originalFormat == "BMP" ? "BMP32" : "PNG32";
-                    payload = EncodeTrueColor(input, outputFormat == "BMP32", notes, token);
+                        request.OutputFormat == null && isS && originalFormat == "BMP" ? "BMP24" : "PNG32";
+                    payload = EncodeTrueColor(input, outputFormat == "BMP24", notes, token);
                 }
                 // Preview the committed encoding, including quantization and BMP alpha semantics.
                 after = DecodePayload(payload, outputFormat, spec, request.Project, token);
@@ -240,7 +240,10 @@ internal static class RsImageFileImport
             !frames.Select(frame => frame.FrameIndex).SequenceEqual(Enumerable.Range(0, spec.Count)) ||
             frames.Select(frame => frame.ImageNumber).Distinct().Count() != 1)
             throw new InvalidDataException("目标动作必须绑定同一档案、同一物理图号的完整原生帧集合。");
-        if (isS && target.PhysicalImageNumber.HasValue && target.PhysicalImageNumber != frames[0].ImageNumber)
+        if (!isS && (target.LogicalId < 0 || frames[0].ImageNumber !=
+            checked(2 * target.LogicalId + (assignment.Role.Equals("front", StringComparison.OrdinalIgnoreCase) ? 1 : 2))))
+            throw new InvalidDataException("R 编号与正背面物理图号不符，请刷新图库后重选。");
+        if (isS && (target.PhysicalImageNumber ?? target.LogicalId) != frames[0].ImageNumber)
             throw new InvalidDataException("选中 S 的物理编号与其动作帧不一致。");
         return frames[0].ImageNumber;
     }
@@ -279,7 +282,7 @@ internal static class RsImageFileImport
             bytes.Length >= 8 && bytes.AsSpan(0, 8).SequenceEqual(new byte[] { 137, 80, 78, 71, 13, 10, 26, 10 }) ? "PNG" :
             bytes.Length >= 2 && bytes[0] == 255 && bytes[1] == 216 ? "JPG" : "RAW8";
 
-    private static void ValidateSTarget(byte[] bytes, string kind, StripSpec spec)
+    private static void ValidateStripTarget(byte[] bytes, string kind, StripSpec spec)
     {
         if (kind == "RAW8")
         {
@@ -291,18 +294,18 @@ internal static class RsImageFileImport
         using var stream = new MemoryStream(bytes, false);
         using var image = Image.FromStream(stream, false, true);
         if (image.Size != spec.Size || Image.GetPixelFormatSize(image.PixelFormat) is not (8 or 24 or 32))
-            throw new InvalidDataException("目标 S 的原始尺寸或位深损坏，要求原生尺寸及 8/24/32 位图像。");
+            throw new InvalidDataException("目标动作条的原始尺寸或位深损坏，要求原生尺寸及 8/24/32 位图像。");
     }
 
     private static byte[] EncodeTrueColor(Bitmap input, bool bmp, List<string> notes, CancellationToken token)
     {
         using var bitmap = NormalizeTrueColor(input, token, bmp);
         using var output = new MemoryStream();
-        bitmap.Save(output, bmp ? ImageFormat.Bmp : ImageFormat.Png);
-        notes.Add(bmp ? "BMP32；不沿用源/目标索引调色板。" : "32 位 PNG；保留非键色 alpha。");
+        if (!bmp) bitmap.Save(output, ImageFormat.Png);
+        notes.Add(bmp ? "BMP24；不沿用源/目标索引调色板。" : "32 位 PNG；保留非键色 alpha。");
         if (bmp) notes.Add("BI_RGB不保存alpha；完全透明转F700FF键色，其余像素按RGB实色写入。");
         notes.Add("洋红透明阈值 R≥247/G≤8/B≥248；不缩放、不裁切。");
-        return output.ToArray();
+        return bmp ? ImageImportTargetEncoding.Bmp24(bitmap, token) : output.ToArray();
     }
 
     private static byte[] EncodePreserved(Bitmap input, byte[] original, List<string> notes, CancellationToken token)
@@ -358,7 +361,7 @@ internal static class RsImageFileImport
                 var index = y * input.Width + x;
                 var at = index * 4;
                 var r = pixels[at + 2]; var g = pixels[at + 1]; var b = pixels[at];
-                if (pixels[at + 3] == 0 || r >= 248 && g <= 8 && b >= 248) continue;
+                if (pixels[at + 3] == 0 || r >= 247 && g <= 8 && b >= 248) continue;
                 var key = r << 16 | g << 8 | b;
                 if (exact.TryGetValue(key, out var found)) { output[index] = found; continue; }
                 approximated++;
@@ -380,7 +383,7 @@ internal static class RsImageFileImport
         }
         if (output.Length > count) original.AsSpan(count, 2).CopyTo(output.AsSpan(count));
         notes.Add($"调色板：{resolution.Source}；{approximated:N0} 个像素采用最近色，无抖动。");
-        notes.Add("透明及 R≥248/G≤8/B≥248 洋红写索引0；RAW8 不保存半透明，其余非零 alpha 按 RGB 实色量化。");
+        notes.Add("透明及 R≥247/G≤8/B≥248 洋红写索引0；RAW8 不保存半透明，其余非零 alpha 按 RGB 实色量化。");
         if (output.Length > count) notes.Add("原样保留目标 RAW8 的 2 字节尾部。");
         return output;
     }

@@ -44,7 +44,11 @@ public sealed partial class EngineEffectAssignmentService
             .ToDictionary(group => group.Key, group => group.First().Name, EqualityComparer<int>.Default);
         var itemSlotIds = itemSlots.Select(slot => slot.EffectId)
             .Where(id => id is >= 0 and < 255).Distinct().Order().ToArray();
-        var knownAliases = BuildKnownEffectAliases(effects, itemNames);
+        // The composite equipment selector is implemented by the two comparisons,
+        // not the editable display string.
+        var composite64 = report.EngineVersion == "6.4" && bytes.Length > 0x19CE4 &&
+            bytes.AsSpan(0x19CCC, 22).SequenceEqual(Convert.FromHexString("3CA574183C807414EB1E909090903CA6740A3C807406"));
+        var knownAliases = BuildKnownEffectAliases(effects, itemNames, composite64);
         if (knownAliases.Count > 0)
         {
             var aliasesByEffect = knownAliases
@@ -61,7 +65,7 @@ public sealed partial class EngineEffectAssignmentService
             .GroupBy(alias => alias.Selector)
             .ToDictionary(group => group.Key, group => (IReadOnlyList<string>)group.Select(alias => alias.EffectKey).Distinct(StringComparer.Ordinal).ToArray());
         var sharedSelector = itemNames.FirstOrDefault(pair => pair.Value == "缮甲利兵");
-        if (sharedSelector.Value != null && sharedSelector.Key == 0x80)
+        if (composite64 || sharedSelector.Value != null && sharedSelector.Key == 0x80)
         {
             effects = effects.Select(effect => effect.PersonalEffectId is 165 or 166
                 ? effect with { SharedSelector = 0x80 }
@@ -77,6 +81,8 @@ public sealed partial class EngineEffectAssignmentService
         return new EngineEffectAssignmentCatalog
         {
             ExePath = report.ExePath, ExeSha256 = report.ExeSha256, Items = items, Jobs = jobs, Persons = persons, Effects = effects,
+            ItemSuffixSlots = ItemEffectSuffixService.Read(workspace, report.EngineVersion).ToDictionary(s => s.EffectId),
+            WritableExtendedNames = itemSlots.Where(s => s.IsWritable && s.EffectId >= 0x80).Select(s => s.EffectId).ToHashSet(),
             Selectors = selectors, ItemEffectNames = itemNames, ItemEffectAliases = itemEffectAliases,
             ItemEffectAliasGroups = itemEffectAliasGroups, ItemEffectSlotIds = itemSlotIds,
             JobLayoutVerified = layout.Verified, JobLayout = layout, JobLayoutEvidence = layout.Evidence,
@@ -95,14 +101,14 @@ public sealed partial class EngineEffectAssignmentService
 
     private static IReadOnlyList<KnownEffectAlias> BuildKnownEffectAliases(
         IReadOnlyList<EngineEffectAssignmentEffect> effects,
-        IReadOnlyDictionary<int, string> itemNames)
+        IReadOnlyDictionary<int, string> itemNames, bool composite64)
     {
-        var nameSlot = itemNames.FirstOrDefault(pair => pair.Value is "缮甲利兵" or "利兵");
+        var nameSlot = composite64 ? new KeyValuePair<int,string>(0x80, itemNames.GetValueOrDefault(0x80, "0x80")) : itemNames.FirstOrDefault(pair => pair.Value is "缮甲利兵" or "利兵");
         if (string.IsNullOrWhiteSpace(nameSlot.Value)) return [];
         var result = new List<KnownEffectAlias>();
         var blade = effects.FirstOrDefault(effect => effect.Name == "锋刃" && effect.PersonalEffectId == 165);
         var armor = effects.FirstOrDefault(effect => effect.Name == "缮甲" && effect.PersonalEffectId == 166);
-        if (nameSlot.Value == "缮甲利兵")
+        if (composite64 || nameSlot.Value == "缮甲利兵")
         {
             if (blade != null) result.Add(new KnownEffectAlias(nameSlot.Key, nameSlot.Value, blade.Key));
             if (armor != null) result.Add(new KnownEffectAlias(nameSlot.Key, nameSlot.Value, armor.Key));

@@ -11,6 +11,21 @@ public static class BmpPayloadService
     internal sealed record Layout(int Width, int Height, int Bits, int Stride, int PixelOffset,
         bool TopDown, int PaletteOffset, int PaletteEntrySize, int PaletteCount, int DeclaredLength);
 
+    // Some converted Item/Mtem entries kept the old indexed BMP bfSize.
+    // Only accept the observed top-down BI_RGB layouts with an exact pixel extent.
+    internal static byte[] NormalizeLegacyIcon(byte[] data)
+    {
+        if (data.Length is not (822 or 3126) || data[0] != 'B' || data[1] != 'M') return data;
+        int Field(int offset) => BinaryPrimitives.ReadInt32LittleEndian(data.AsSpan(offset, 4));
+        int side = data.Length == 822 ? 16 : 32;
+        if (Field(10) != 54 || Field(14) != 40 || Field(18) != side || Field(22) != -side ||
+            Field(26) != (24 << 16 | 1) || Field(30) != 0 || Field(34) != data.Length - 54 ||
+            Field(2) - (1078 + side * side) is not (0 or 2 or 4)) return data;
+        var result = (byte[])data.Clone();
+        BinaryPrimitives.WriteInt32LittleEndian(result.AsSpan(2), data.Length);
+        return result;
+    }
+
     internal static Layout? ReadLayout(byte[] bytes)
     {
         if (bytes.Length < 26 || bytes[0] != 'B' || bytes[1] != 'M') return null;
@@ -75,6 +90,7 @@ public static class BmpPayloadService
 
     public static Bitmap Decode(byte[] original)
     {
+        original = NormalizeLegacyIcon(original);
         var layout = ReadLayout(original);
         if (layout != null && layout.Bits <= 8 && TryGetIndexes(original, out var indexes))
             return ImageRendering.DecodeIndexed(indexes, layout.Width, layout.Height, TryGetEmbeddedPalette(original)!);
@@ -115,6 +131,7 @@ public static class BmpPayloadService
 
     public static byte[] Rebuild(byte[] original, Bitmap edited, IReadOnlyList<Color>? rawPalette = null)
     {
+        original = NormalizeLegacyIcon(original);
         if (original.Length >= 2 && original[0] == 'B' && original[1] == 'M')
         {
             var layout = ReadLayout(original) ?? throw new InvalidDataException("该 BMP 压缩或像素布局尚未验证，保留原文件并禁止按 RAW 重写。");
@@ -265,6 +282,7 @@ public static class BmpPayloadService
 
     public static int GetStandardImageLength(byte[] bytes)
     {
+        bytes = NormalizeLegacyIcon(bytes);
         if (bytes.Length >= 2 && bytes[0] == 'B' && bytes[1] == 'M')
             return ReadLayout(bytes)?.DeclaredLength ?? throw new InvalidDataException("BMP 边界不完整。");
         if (bytes.Length >= 8 && bytes[0] == 0x89)

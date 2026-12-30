@@ -33,6 +33,21 @@ public sealed class GameBase
     public int LegacyCoverageLevel { get; private set; }
     public int CoverageFirst { get; } = 0x1A;
     public int CoverageLast { get; private set; }
+    // The legacy coverage table ends at 7E. Custom stages dispatch on a byte
+    // before the native guard and do not need a coverage-table cell.
+    public bool ExtendedRules64 { get; private set; }
+    public bool IsExtendedRule(int id) => ExtendedRules64 && id is >= 0x80 and <= 0xFE;
+    public bool SupportsRule(int id) => id >= CoverageFirst && id <= CoverageLast || IsExtendedRule(id);
+    public IEnumerable<int> RuleIds => Enumerable.Range(CoverageFirst, Math.Max(0, CoverageLast - CoverageFirst + 1))
+        .Concat(ExtendedRules64 ? Enumerable.Range(0x80, 127) : Enumerable.Empty<int>());
+
+    public static bool HasExtendedNames64(PeFile exe) =>
+        exe.Match(0x423109, 0xE9,0xF2,0x5E,0x02,0x00) &&
+        exe.Match(0x449000, 0x3C,0x66,0x72,0x12,0x2C,0x66,0x0F,0xB6,0xC0,0xC1,0xE0,0x04,0x05,0xA0,0xB7,0x4C,0x00,0xE9,0xFC,0xA0,0xFD,0xFF) &&
+        exe.TryVaToOffset(0x4CB7A0, out var start) && start == 0x9D9A0 &&
+        exe.TryVaToOffset(0x4CBF8F, out var end) && end == start + 127 * 16 - 1 &&
+        end < exe.Bytes.Length;
+
     public uint? ExtraTableVa { get; private set; }
     /// <summary>装备特效名称来源（EffectNamePoolService 的 Item 通道）。</summary>
     public string NameSource { get; private set; } = "";
@@ -130,6 +145,7 @@ public sealed class GameBase
                 : standard && fixed65 && !fixed64 ? EngineVersion.V65
                 : standard && fixed64 && !fixed65 ? EngineVersion.V64
                 : has65Gates ? EngineVersion.V65 : has64Gates ? EngineVersion.V64 : EngineVersion.Unknown;
+            ExtendedRules64 = guarded && HasExtendedNames64(Exe) && Exe.Match(0x420184, 0x8B,0xC1,0x5D,0xC3);
             LegacyCoverageLevel = guarded ? Exe.ReadByte(0x420171) : standard ? Exe.ReadByte(0x42016D)
                 : Version == EngineVersion.V64 ? 12 : 10;
         }
@@ -276,6 +292,11 @@ public sealed class GameBase
             int high = ReadPackedNames(0x9F800, 368, 40, 0x58);
             NameSource = $"装备特效名称池（变长 0x8A9E8/0x9F800，{low}+{high} 槽）";
             NameSourceOffset = 0x8A9E8;
+            if (Version == EngineVersion.V64 && HasExtendedNames64(Exe))
+            {
+                var count = ReadFixedNames(0x9D9A0, 127, 0x80, 16);
+                NameSource += $"，扩展 0x80–0xFE（{count}/127 槽）";
+            }
         }
         else if (Version == EngineVersion.V66)
         {

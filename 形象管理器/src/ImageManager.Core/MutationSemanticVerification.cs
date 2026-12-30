@@ -96,7 +96,13 @@ internal sealed class MutationSemanticVerification
                     if (previous != null && previous.AsSpan().SequenceEqual(payload)) continue;
                     if (previous != null) previousSignature = PayloadSignature(project, path, previous);
                 }
-                catch (Exception ex) when (IsInvalidSourcePayload(ex))
+                catch (Exception ex) when (IsInvalidSourcePayload(ex) && (allowSourceRepair ||
+                    old != null && entry.ImageNumber <= old.Entries.Count &&
+                    candidate.Entries.Count > old.Entries.Count &&
+                    candidate.Entries.Any(next => next.ImageNumber > entry.ImageNumber &&
+                        next.DecodedLength == old.Entries[entry.ImageNumber - 1].DecodedLength &&
+                        next.StoredLength == old.Entries[entry.ImageNumber - 1].StoredLength &&
+                        candidate.ReadStored(next.ImageNumber).AsSpan().SequenceEqual(old.ReadStored(entry.ImageNumber)))))
                 {
                     // An opaque old tail can be shifted by an insertion; compare only the
                     // candidate. A whole-file replacement may also repair a corrupt stream.

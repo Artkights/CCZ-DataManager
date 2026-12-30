@@ -548,7 +548,7 @@ internal static class RasterFileImportTests
     private static ImageResourceDescriptor Resource(string path, ImageCategory category, ResourceKind kind)
         => new(Path.GetFileName(path), Path.GetFileName(path), category, kind, [path], 1, true, true, false, "", "");
     private static LogicalImageAsset Asset(ImageResourceDescriptor resource, IReadOnlyList<FrameDescriptor> frames)
-        => new(resource.Key, 1, "测试目标", resource.Category, resource.Kind, frames, [], false, false, "");
+        => new(resource.Key, frames.Any(frame => frame.Action == "large") ? 0 : 1, "测试目标", resource.Category, resource.Kind, frames, [], false, false, "");
     private static FrameDescriptor Frame(string path, int number, string action, int width, int height, string? key = null)
         => new(key ?? Path.GetFileName(path), path, number, 0, 1, action, "none", width, height, 2052);
     private static string Save(string root, string name, byte[] bytes) { var path = Path.Combine(root, name); File.WriteAllBytes(path, bytes); return path; }

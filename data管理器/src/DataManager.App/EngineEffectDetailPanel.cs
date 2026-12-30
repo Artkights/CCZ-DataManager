@@ -959,7 +959,7 @@ public sealed partial class EngineEffectDetailPanel : UserControl
     {
         _nameEditor.Enabled = enabled && _row?.HasNameSlot == true;
         _suffixCombo.Enabled = enabled && _row?.HasNameSlot == true && _row.SuffixByte != null;
-        _itemSuffixCombo.Enabled = enabled && _row?.ItemSuffixByte != null &&
+        _itemSuffixCombo.Enabled = enabled && _row?.ItemSuffixWritable == true &&
                                    ItemEffectSuffixService.IsWritable(_report?.EngineVersion);
         _descriptionEditor.Enabled = enabled && _row?.HasDescriptionSlot == true;
         var showItemSuffix = _row?.ItemSuffixByte != null;

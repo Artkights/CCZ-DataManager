@@ -224,7 +224,7 @@ public sealed class ImageImportDialog : Form
         poolTools.Controls.Add(Button("按顺序分配空槽", AssignInOrder));
         var poolMore = MoreButton();
         AddMenuItem(poolMore, "同一图片应用到所选槽", ReuseSelected);
-        AddMenuItem(poolMore, "文件名排序", () => { _pendingPaths.Sort(StringComparer.OrdinalIgnoreCase); PopulatePending(); });
+        AddMenuItem(poolMore, "文件名排序", () => { _pendingPaths.Sort((x, y) => StringComparer.OrdinalIgnoreCase.Compare(ImageImportSourceDiscovery.SortKey(x), ImageImportSourceDiscovery.SortKey(y))); PopulatePending(); });
         AddMenuItem(poolMore, "移除待分配项", () => { foreach (var path in SelectedPending()) _pendingPaths.Remove(path); PopulatePending(); });
         poolTools.Controls.Add(poolMore);
         poolArea.Controls.Add(poolTools, 0, 1);
@@ -300,7 +300,7 @@ public sealed class ImageImportDialog : Form
     private void ConfigureFormatOptions(bool nativeIndexed = false)
     {
         var support = ImageImportFormatPolicy.GetSupport(_resource, nativeIndexed);
-        var previous = _outputFormat.SelectedItem is FormatChoice choice ? choice.Format : ImageImportOutputFormat.Bmp;
+        var previous = _outputFormat.SelectedItem is FormatChoice choice ? choice.Format : IsRs ? ImageImportOutputFormat.Preserve : ImageImportOutputFormat.Bmp;
         _updatingFormat = true;
         try
         {
@@ -457,8 +457,10 @@ public sealed class ImageImportDialog : Form
     }
     private void AssignInOrder()
     {
-        var paths = SelectedPending(); if (paths.Length == 0) paths = _pendingPaths.ToArray();
-        if (paths.Length == 0) { SetStatus("待分配列表为空，请先添加图片。"); return; }
+        var used = _slots.Where(slot => slot.Included).Select(slot => slot.SourcePath).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var selected = SelectedPending();
+        var paths = (selected.Length == 0 ? _pendingPaths.AsEnumerable() : selected).Where(path => !used.Contains(path)).ToArray();
+        if (paths.Length == 0) { SetStatus("没有未使用的图片。重复使用请手动指定。"); return; }
         var empty = _slots.Where(slot => slot.Included && string.IsNullOrWhiteSpace(slot.SourcePath)).OrderBy(slot => slot.Group).ToList();
         if (_operation == ImageImportOperation.Append)
         {
@@ -492,8 +494,12 @@ public sealed class ImageImportDialog : Form
         _folder.Text = root; _lastFolder = root;
         InvalidatePrepared();
         _pendingPaths.Clear(); PopulatePending();
-        if (_operation == ImageImportOperation.Replace)
-            foreach (var slot in _slots) { slot.SourcePath = ""; slot.Status = "未匹配，可手动分配"; }
+        foreach (var slot in _slots)
+        {
+            slot.SourcePath = "";
+            slot.Included = slot.Role != "small" && (!slot.Role.StartsWith("expression:", StringComparison.Ordinal) || slot.Role == "expression:0");
+            slot.Status = "未匹配，可手动分配";
+        }
         var messages = new List<string>();
         try
         {
@@ -559,7 +565,7 @@ public sealed class ImageImportDialog : Form
                 }
             }
             AddPending(ImageImportSourceDiscovery.Files(root));
-            foreach (var child in Directory.EnumerateDirectories(root)) AddPending(ImageImportSourceDiscovery.Files(child));
+            foreach (var child in Directory.EnumerateDirectories(root).OrderBy(ImageImportSourceDiscovery.SortKey, StringComparer.OrdinalIgnoreCase)) AddPending(ImageImportSourceDiscovery.Files(child));
             PopulateMapping();
             var assigned = _slots.Count(slot => slot.SourcePath.Length > 0 && slot.Included);
             SetStatus($"目录识别完成 · 已分配 {assigned} 槽 · 待分配 {_pendingPaths.Count} 张。请核对目标和动作。");
@@ -609,7 +615,7 @@ public sealed class ImageImportDialog : Form
                 slot.Included && (_operation == ImageImportOperation.Append || !string.IsNullOrWhiteSpace(slot.SourcePath)))).ToArray();
         try
         {
-            var format = (_outputFormat.SelectedItem as FormatChoice)?.Format ?? ImageImportOutputFormat.Bmp;
+            var format = (_outputFormat.SelectedItem as FormatChoice)?.Format ?? (IsRs ? ImageImportOutputFormat.Preserve : ImageImportOutputFormat.Bmp);
             var prepared = await _preparation.PrepareAsync(new ImageImportRequest(_project, _resource, _operation, assignments, format)
                 { ConfirmedOrphanFront = ConfirmedOrphanFront }, cancellation.Token);
             if (_closed || IsDisposed || cancellation.IsCancellationRequested || revision != _revision) { prepared.Dispose(); return; }
@@ -769,6 +775,11 @@ public sealed class ImageImportDialog : Form
                 return SResourceExchangeNaming.Category(slot.Target) + "/" + SResourceExchangeNaming.BaseName(slot.Target) +
                     (slot.Target.JobId.HasValue ? $" · 兵种{slot.Target.JobId} {new[] { "我军", "友军", "敌军" }[slot.Target.FactionIndex ?? 0]}" : "");
             }
+            if (IsPaired || slot.Target.Kind == ResourceKind.RComposite)
+            {
+                var frame = slot.Target.Frames.FirstOrDefault(f => (IsPaired ? f.Action : f.Direction) == slot.Role);
+                if (frame != null) return $"{slot.Target.DisplayName} · #{frame.ImageNumber}";
+            }
             return slot.Target.DisplayName;
         }
         return $"追加组 {slot.Group + 1}（新编号见转换预览）";
@@ -845,7 +856,7 @@ public sealed class ImageImportDialog : Form
     {
         public override string ToString() => Format switch
         {
-            ImageImportOutputFormat.Bmp => "BMP（默认）",
+            ImageImportOutputFormat.Bmp => "BMP",
             ImageImportOutputFormat.Png => "PNG",
             _ => "保留原格式"
         };

@@ -10,7 +10,7 @@ public static class RuleCompiler
     private static readonly byte[] OriginalPrologue = [0x55, 0x8B, 0xEC, 0x0F, 0xB6, 0xD2];
 
     public static (byte[] Blob, int CodeLength) Build(IReadOnlyList<EffectRule> rules, uint caveVa, uint entryVa,
-        int fillByte = 0x90, int caveLength = 0)
+        int fillByte = 0x90, int caveLength = 0, bool preferIndex = false)
     {
         var normalized = rules
             .Where(rule => rule.Stages.Count > 0)
@@ -115,7 +115,49 @@ public static class RuleCompiler
                 blob.Add((byte)stage.Value);
             }
         }
+        // Preserve the old unrolled representation whenever it fits an
+        // installed block: migration relies on byte-for-byte reconstruction.
+        if ((preferIndex || caveLength > 0 && blob.Count > caveLength) && codeLength > IndexHeader)
+            return BuildIndexed(normalized, blob.GetRange(codeLength, blob.Count - codeLength), caveVa, entryVa);
         return (blob.ToArray(), codeLength);
+    }
+
+    private const int DispatchSize = 64;
+    private const int IndexSize = 256 * sizeof(ushort);
+    private const int IndexHeader = DispatchSize + IndexSize;
+
+    // 32-bit engine contract: EAX points to the base value, [EAX-2] is the
+    // selector and DL the level. Read stages directly from the same TMR1
+    // record used by the editor. Index words point to each stage count.
+    private static (byte[] Blob, int CodeLength) BuildIndexed(IReadOnlyList<EffectRule> rules,
+        List<byte> metadata, uint caveVa, uint entryVa)
+    {
+        byte[] dispatch =
+        [
+            0x0F,0xB6,0xD2, 0x51,0x56, 0x0F,0xB6,0x48,0xFE, // normalize DL, save ECX/ESI, load ID
+            0xE8,0,0,0,0, 0x5E, 0x83,0xC6,DispatchSize-14, // ESI = index, position independent
+            0x0F,0xB7,0x0C,0x4E, 0x85,0xC9, 0x74,0x10,     // ECX = index[id], 0 -> native
+            0x01,0xCE, 0x0F,0xB6,0x0E, 0x46,               // ECX = count, ESI -> level/value
+            0x3A,0x16, 0x73,0x13, 0x83,0xC6,2, 0x49,0x75,0xF6, // first matching stage descending
+            0x5E,0x59, 0x55,0x8B,0xEC,0x0F,0xB6,0xD2,     // restore, replay original prologue
+            0xE9,0,0,0,0,                                  // continue at entry+6
+            0x0F,0xB6,0x46,1, 0x5E,0x59, 0x8B,0xC8,0xC3    // EAX = ECX = value, return
+        ];
+        if (dispatch.Length != DispatchSize) throw new InvalidDataException("质变索引入口长度错误。");
+        BitConverter.GetBytes(unchecked((int)(entryVa + 6 - (caveVa + 55)))).CopyTo(dispatch, 51);
+        var result = new byte[IndexHeader + metadata.Count];
+        dispatch.CopyTo(result, 0);
+        metadata.CopyTo(result, IndexHeader);
+        int cursor = 17; // magic, version, fill, allocation size, prologue, rule count
+        foreach (var rule in rules)
+        {
+            if (metadata[cursor] != rule.EffectId || metadata[cursor + 1] != rule.Stages.Count)
+                throw new InvalidDataException("质变索引与规则不一致。");
+            BitConverter.GetBytes(checked((ushort)(IndexSize + cursor + 1))).CopyTo(result, DispatchSize + 2 * rule.EffectId);
+            cursor += 2 + 2 * rule.Stages.Count;
+        }
+        if (cursor != metadata.Count) throw new InvalidDataException("质变索引长度错误。");
+        return (result, IndexHeader);
     }
 
     public static RuleMetadata? ReadMetadata(byte[] memory)

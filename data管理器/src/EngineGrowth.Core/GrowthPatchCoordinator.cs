@@ -32,10 +32,11 @@ public static class GrowthPatchCoordinator
         bool preservedOldTail = false;
         try
         {
-            clean = ManagedGrowthLayout.RestoreBaseline(original, originalTiers, before);
+            var preserved = new List<GrowthCaveReservation>();
+            clean = ManagedGrowthLayout.RestoreBaseline(original, originalTiers, before, preserved);
             service = TreasureTransformService.Load(root, clean, catalog ?? ItemCatalog.FromItems([]));
             tiers = TierScanner.LoadFromBytes(service.Base.ExePath, clean, root);
-            reserved = GrowthCaveAllocator.ReadReservations(service.Base.Exe, service.Base, tiers).ToList();
+            reserved = GrowthCaveAllocator.ReadReservations(service.Base.Exe, service.Base, tiers).Concat(preserved).ToList();
         }
         catch (GrowthTailPreservationRequiredException)
         {
@@ -57,11 +58,12 @@ public static class GrowthPatchCoordinator
         if (originalTiers.HasMarker && tierRows == null) tierRows = originalTiers.Entries.Select(CloneTier).ToArray();
         var expectedRules = service.Rules.ToDictionary(p => p.Key, p => p.Value.ToList());
         var plans = new List<GrowthPatchPlan>();
+        GrowthCaveReservation? tierSpace = null;
         if (ruleEdits is { Count: > 0 })
         {
             foreach (var edit in ruleEdits)
             {
-                if (edit.EffectId < game.CoverageFirst || edit.EffectId > game.CoverageLast)
+                if (!game.SupportsRule(edit.EffectId) || (game.IsExtendedRule(edit.EffectId) && edit.Coverage != null))
                     throw new InvalidDataException($"特效号 0x{edit.EffectId:X2} 不在当前质变表范围内。");
                 if (edit.Stages == null) continue;
                 ValidateRules(edit.Stages);
@@ -72,8 +74,10 @@ public static class GrowthPatchCoordinator
             {
                 var rules = expectedRules.Select(p => new EffectRule(p.Key, p.Value)).ToArray();
                 int required = RuleCompiler.RequiredSize(rules, 0x401000, game.TransformEntryVa);
-                int length = Math.Max(1024, checked((required + 255) / 256 * 256));
-                var allocation = GrowthCaveAllocator.Allocate(game.Exe, reserved, length, "质变");
+                int indexed = RuleCompiler.Build(rules, 0x401000, game.TransformEntryVa, preferIndex: true).Blob.Length;
+                var (allocation, plannedTier) = GrowthCaveAllocator.Plan(game.Exe, reserved, required, indexed,
+                    tierRows != null && !tiers.HasMarker);
+                tierSpace = plannedTier;
                 reserved.Add(allocation);
                 game.UseCave(new CaveInfo(allocation.Address, allocation.Length,
                     game.Exe.ReadBytes(allocation.Address, allocation.Length)));
@@ -85,7 +89,7 @@ public static class GrowthPatchCoordinator
                 int newUsed = RuleCompiler.RequiredSize(expectedRules.Select(p => new EffectRule(p.Key,p.Value)).ToArray(),
                     oldCave.Address, game.TransformEntryVa, oldCave.OriginalBytes[0], oldCave.Length);
                 int offset = game.Exe.VaToOffset(oldCave.Address);
-                if (newUsed > oldUsed && Enumerable.Range(oldUsed, Math.Max(0, Math.Min(newUsed, oldCave.Length) - oldUsed))
+                if (newUsed > oldCave.Length || newUsed > oldUsed && Enumerable.Range(oldUsed, Math.Max(0, Math.Min(newUsed, oldCave.Length) - oldUsed))
                     .Any(i => clean[offset+i] is not (0x00 or 0x90 or 0xCC)))
                 {
                     int length = Math.Max(1024, (newUsed + 255) / 256 * 256);
@@ -102,7 +106,7 @@ public static class GrowthPatchCoordinator
             {
                 // A 1 KiB ownership range fits the supported 2..12 tiers and is
                 // never lent to transform rules, including its unused tail.
-                var allocation = GrowthCaveAllocator.Allocate(game.Exe, reserved, 1024, "档位");
+                var allocation = tierSpace ?? GrowthCaveAllocator.Allocate(game.Exe, reserved, 1024, "档位");
                 reserved.Add(allocation);
                 tiers.CaveVa = allocation.Address;
                 tiers.CaveLength = allocation.Length;
@@ -119,7 +123,7 @@ public static class GrowthPatchCoordinator
                     .Any(i => clean[offset+i] is not (0x00 or 0x90 or 0xCC) && tierPlan.AfterBytes[offset+i] != clean[offset+i]);
                 if (overwrites)
                 {
-                    var allocation = GrowthCaveAllocator.Allocate(game.Exe, reserved, 1024, "档位");
+                    var allocation = tierSpace ?? GrowthCaveAllocator.Allocate(game.Exe, reserved, 1024, "档位");
                     reserved.Add(allocation);
                     tiers.CaveVa = allocation.Address; tiers.CaveLength = allocation.Length;
                     tierPlan = TierPatchBuilder.Prepare(tiers, tierRows, clean);
@@ -140,12 +144,23 @@ public static class GrowthPatchCoordinator
                 after[i] = plan.AfterBytes[i]; written[i] = true;
             }
         }
+        // The restored image includes only verified removal of old managed
+        // code. Comparing with the pre-migration image rejected that repair.
+        var repairedName = game.ExtendedRules64 && !GrowthCaveAllocator.SameNamePool(before, clean);
         var expectedTiers = (tierRows ?? tiers.Entries).Select(CloneTier).ToArray();
         bool verifyTiers = tierRows != null || tiers.HasMarker;
         bool verifyRules = game.IsPatched || ruleEdits != null;
         void Verify(byte[] bytes)
         {
             if (bytes.Length != before.Length) throw new InvalidDataException("成长补丁回读文件长度变化。");
+            foreach (var tail in reserved.Where(r => r.Owner == "旧补丁保留尾部"))
+            {
+                var offset = game.Exe.VaToOffset(tail.Address);
+                if (!bytes.AsSpan(offset, tail.Length).SequenceEqual(before.AsSpan(offset, tail.Length)))
+                    throw new InvalidDataException("旧补丁保留数据发生变化，已阻止写入。");
+            }
+            if (game.ExtendedRules64 && !GrowthCaveAllocator.SameNamePool(clean, bytes))
+                throw new InvalidDataException("候选数据改动了扩展名称区 0x9D9A0–0x9E18F，未写入文件。");
             if (verifyRules)
             {
                 var actual = TreasureTransformService.Load(root, bytes, catalog ?? ItemCatalog.FromItems([]));
@@ -166,7 +181,8 @@ public static class GrowthPatchCoordinator
             GrowthCaveAllocator.ValidateReservations(pe, GrowthCaveAllocator.ReadReservations(pe, currentGame, currentTiers));
         }
         Verify(after);
-        return new GrowthPatchPlan(before, after, string.Join("；", plans.Select(p => p.Summary)))
+        var migration = repairedName ? "已迁移占用末尾名称槽的旧补丁并恢复名称结束符。" : "";
+        return new GrowthPatchPlan(before, after, migration + string.Join("；", plans.Select(p => p.Summary)))
         { CandidateVerifier = Verify };
     }
 

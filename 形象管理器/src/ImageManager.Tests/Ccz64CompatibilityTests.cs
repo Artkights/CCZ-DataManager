@@ -29,8 +29,18 @@ internal static class Ccz64CompatibilityTests
             "6.4宝物图标使用实际DLL容器");
         Check(resources.Any(resource => resource.Key == "Mgcicon.dll" && resource.Kind == ResourceKind.DllBitmap),
             "6.4策略图标使用实际DLL容器");
-        Check(resources.Any(resource => resource.Kind == ResourceKind.FaceComposite && resource.EntryCount == 514),
-            "6.4重定向Face目录必须读取514个头像，缺Tou时按小头像模式");
+        // Local copies can have extra portraits. Count the directory independently,
+        // including the four-byte terminator preceding the earliest live payload.
+        var faceBytes = File.ReadAllBytes(project.TryGetResource("Face.e5")!);
+        var firstPayload = faceBytes.Length;
+        var count = 0;
+        for (var offset = 0x110; offset + 12 <= firstPayload; offset += 12)
+        {
+            firstPayload = Math.Min(firstPayload, BinaryPrimitives.ReadInt32BigEndian(faceBytes.AsSpan(offset + 8, 4)));
+            count++;
+        }
+        Check(count >= 514 && resources.Any(resource => resource.Kind == ResourceKind.FaceComposite && resource.EntryCount == count),
+            "6.4重定向Face目录必须读取目录中全部头像，缺Tou时按小头像模式");
         foreach (var resource in resources.Where(resource => resource.CanPreview))
         {
             var assets = catalog.ReadAssets(project, resource);
@@ -92,9 +102,9 @@ internal static class Ccz64CompatibilityTests
             var face = E5Archive.OpenFresh(map["Face.e5"]);
             var portraitPayload = face.ReadDecoded(1);
             var rebuilt = E5Archive.Parse("Face.e5", face.Rebuild(new Dictionary<int, byte[]> { [1] = portraitPayload }));
-            Check(rebuilt.Entries.Count == 514 && face.Entries.All(entry =>
+            Check(rebuilt.Entries.Count == count && face.Entries.All(entry =>
                 face.ReadDecoded(entry.ImageNumber).SequenceEqual(rebuilt.ReadDecoded(entry.ImageNumber))),
-                "重定向Face重建必须保留全部514条有效头像载荷");
+                "重定向Face重建必须保留全部有效头像载荷");
             var corruptFace = faceBefore.ToArray();
             BinaryPrimitives.WriteUInt32BigEndian(corruptFace.AsSpan(0x110 + 8, 4), uint.MaxValue);
             var faceRejected = false;

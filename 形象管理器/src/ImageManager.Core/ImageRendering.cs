@@ -60,8 +60,8 @@ public static class ImageRendering
             ? ImageImportRasterNormalization.ReadArgbPixels(source) : BmpPayloadService.ReadPixels(source);
         for (var at = 0; at < pixels.Length; at += 4)
         {
-            var key = dllBlue ? pixels[at + 2] == 0 && pixels[at + 1] == 0 && pixels[at] == 255 :
-                pixels[at + 1] == 0 && pixels[at] == 255 && pixels[at + 2] is 247 or 255;
+            var key = pixels[at + 1] == 0 && pixels[at] == 255 &&
+                (pixels[at + 2] is 247 or 255 || dllBlue && pixels[at + 2] == 0);
             if (key) pixels[at + 3] = 0;
         }
         var data = output.LockBits(new Rectangle(0, 0, output.Width, output.Height), ImageLockMode.WriteOnly, PixelFormat.Format32bppArgb);

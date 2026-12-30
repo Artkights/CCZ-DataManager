@@ -510,7 +510,7 @@ internal static class BundleVerification
                 image.Save(source, ImageFormat.Png); // Identify by content, not file extension.
             }
             using var prepared = new ImageImportPreparationService().PrepareAsync(new ImageImportRequest(project,
-                resource, ImageImportOperation.Replace, [new ImageImportAssignment(asset, "mov", source)])).GetAwaiter().GetResult();
+                resource, ImageImportOperation.Replace, [new ImageImportAssignment(asset, "mov", source)], ImageImportOutputFormat.Preserve)).GetAwaiter().GetResult();
             if (!prepared.CanCommit || prepared.Plan == null)
                 throw new InvalidDataException(string.Join("；", prepared.Rows.Select(row => row.Error)));
             var plan = prepared.Plan;

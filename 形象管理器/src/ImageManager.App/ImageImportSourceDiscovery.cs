@@ -14,8 +14,16 @@ internal static class ImageImportSourceDiscovery
     internal static bool IsRsImage(string path) => new[] { ".bmp", ".png", ".jpg", ".jpeg" }
         .Contains(Path.GetExtension(path), StringComparer.OrdinalIgnoreCase);
 
+    // Compare digit runs by significant length and value, without integer overflow.
+    internal static string SortKey(string path) =>
+        System.Text.RegularExpressions.Regex.Replace(Path.GetFileName(path), "[0-9]+", match =>
+        {
+            var digits = match.Value.TrimStart('0');
+            return digits.Length.ToString("D10", System.Globalization.CultureInfo.InvariantCulture) + digits;
+        });
+
     internal static string[] Files(string directory) => Directory.Exists(directory)
-        ? Directory.EnumerateFiles(directory).Where(IsImage).OrderBy(Path.GetFileName, StringComparer.OrdinalIgnoreCase).ToArray()
+        ? Directory.EnumerateFiles(directory).Where(IsImage).OrderBy(SortKey, StringComparer.OrdinalIgnoreCase).ThenBy(path => path, StringComparer.OrdinalIgnoreCase).ToArray()
         : [];
 
     internal static string[] Candidates(string directory, string role)
@@ -42,7 +50,10 @@ internal static class ImageImportSourceDiscovery
         }
         var nested = Path.Combine(root, name);
         if (Directory.Exists(nested)) directories.Add(nested);
-        if (directories.Count == 0 && (allowDirect || Path.GetFileName(Path.TrimEndingDirectorySeparator(root)).Equals(name, StringComparison.OrdinalIgnoreCase)))
+        var leaf = Path.GetFileName(Path.TrimEndingDirectorySeparator(root));
+        var numbered = System.Text.RegularExpressions.Regex.IsMatch(leaf, "^(?:R|S_?|兵种S)[0-9]+$",
+            System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+        if (directories.Count == 0 && (leaf.Equals(name, StringComparison.OrdinalIgnoreCase) || allowDirect && !numbered))
             directories.Add(root);
         return directories.Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
     }
@@ -62,6 +73,6 @@ internal static class ImageImportSourceDiscovery
                 throw new InvalidDataException("所选目录只有兵种分类；不能批量追加到将领区。");
         }
         return Directory.EnumerateDirectories(root).Where(HasRoles)
-            .OrderBy(Path.GetFileName, StringComparer.OrdinalIgnoreCase).ToArray();
+            .OrderBy(SortKey, StringComparer.OrdinalIgnoreCase).ThenBy(path => path, StringComparer.OrdinalIgnoreCase).ToArray();
     }
 }

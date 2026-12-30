@@ -49,12 +49,21 @@ internal static class ImageImportDialogTests
 
     private static void MappingAndConflicts(string root)
     {
+        var numbered = Directory.CreateDirectory(Path.Combine(root, "数字排序")).FullName;
+        foreach (var n in new[] { 10, 2, 1 }) File.WriteAllBytes(Path.Combine(numbered, $"R{n}.png"), [0]);
         var folder = Path.Combine(root, "同名冲突"); Directory.CreateDirectory(folder);
         foreach (var name in new[] { "front.bmp", "front.png", "back.JPEG", "任意名字.jpg", "back.gif", "front.webp" }) File.WriteAllBytes(Path.Combine(folder, name), [0]);
         var resource = Resource(root, ResourceKind.RComposite);
         var service = new ControlledPreparation();
         using var dialog = new ImageImportDialog(Project(root), resource, ImageImportOperation.Replace, [Target(resource, 0)], service);
         Show(dialog);
+        Call(dialog, "ScanDirectory", numbered);
+        Require(Field<List<string>>(dialog, "_pendingPaths").Select(Path.GetFileName)
+            .SequenceEqual(new[] { "R1.png", "R2.png", "R10.png" }), "文件名数字段未按数值排序");
+        var wrong = Directory.CreateDirectory(Path.Combine(root, "R999")).FullName;
+        File.WriteAllBytes(Path.Combine(wrong, "front.png"), [0]);
+        Call(dialog, "ScanDirectory", wrong);
+        Require(Slots(dialog).All(s => Value<string>(s, "SourcePath").Length == 0), "跨编号目录静默匹配");
         Call(dialog, "ScanDirectory", folder);
         var slots = Slots(dialog);
         Require(Value<string>(slots[0], "SourcePath").Length == 0 && Value<string>(slots[0], "Status").Contains("多个候选"),
@@ -194,11 +203,11 @@ internal static class ImageImportDialogTests
         using var dialog = new ImageImportDialog(Project(root), resource, ImageImportOperation.Replace, [Target(resource, 242)], service);
         Show(dialog);
         var format = Field<ComboBox>(dialog, "_outputFormat");
-        Require(format.Enabled && format.Items.Count == 3 && format.SelectedIndex == 0 && format.Text.Contains("BMP"),
-            "可转换资源没有默认BMP或格式选项不完整。");
+        Require(format.Enabled && format.Items.Count == 3 && format.SelectedIndex == 2 && format.Text.Contains("保留"),
+            "可转换资源没有默认保留原格式或格式选项不完整。");
         Call(dialog, "Assign", Slots(dialog)[0], Path.Combine(root, "format.png"));
         var initialTask = (Task)Call(dialog, "PrepareAsync")!;
-        Require(service.Pending[0].Request.OutputFormat == ImageImportOutputFormat.Bmp, "默认BMP没有传入实际导入请求。");
+        Require(service.Pending[0].Request.OutputFormat == ImageImportOutputFormat.Preserve, "默认保留原格式没有传入实际导入请求。");
         var initial = Prepared(root, "format-bmp", "format.png");
         initial.Rows[0].After!.SetPixel(0, 0, Color.FromArgb(255, 247, 0, 255));
         service.Pending[0].Completion.SetResult(initial); Await(initialTask);

@@ -28,7 +28,7 @@ public static class ImageImportFormatPolicy
             resource.Kind == ResourceKind.FaceComposite
                 ? "Face 可选择 BMP24 或 PNG32；旧 RAW8 头像及 Tou 的 DIB 变体保留原结构。"
                 : resource.Kind is ResourceKind.RComposite or ResourceKind.SComposite
-                    ? "标准动作条可选择 BMP32 或 PNG32；RAW8 动作条保留原结构。新增使用末尾同动作模板。"
+                    ? "默认保留原格式。标准动作条可选择 BMP24 或 PNG32；RAW8 动作条保留原结构。新增使用末尾同动作模板。"
                     : "标准图片可选择 BMP24 或 PNG32；保留原格式沿用目标或末尾新增模板，RAW8 保留原结构。");
     }
 

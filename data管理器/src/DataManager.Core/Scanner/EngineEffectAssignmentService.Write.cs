@@ -159,7 +159,7 @@ public sealed partial class EngineEffectAssignmentService
                     { errors.Add($"宝物{id}实际selector字段原字节不符或候选号非法。"); continue; }
                     itemAfter[checked((int)item.SelectorFileOffset)] = (byte)selector;
                     impact.Add($"宝物 {id}：{item.Name} 实际装备号 {item.Selector} → {selector}" +
-                        (selector < 0x80 ? "（装备号＝特效号，同号宝物共享）" : "（未占用号）") + "。");
+                        (selector < 0x80 ? "（装备号＝特效号，同号宝物共享）" : "（扩展号，同号宝物共享）") + "。");
                 }
                 if (draft.SpecialItemIds.Contains(id))
                 {

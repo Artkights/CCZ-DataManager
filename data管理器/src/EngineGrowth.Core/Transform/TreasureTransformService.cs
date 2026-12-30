@@ -33,13 +33,12 @@ public sealed class TreasureTransformService
         foreach (var rule in service.ReadRulesFromFile())
             service._rules[rule.EffectId] = rule.Stages;
 
-        int last = game.CoverageLast > 0 ? game.CoverageLast : 0x7E;
-        for (int id = game.CoverageFirst; id <= last; id++)
+        foreach (int id in game.RuleIds)
         {
             var refs = catalog.ForEffect(id);
             bool hasRule = service._rules.TryGetValue(id, out var stages);
-            // 只展示武器/防具实际引用的特效号；已写入的旧规则仍保留可见，便于清理。
-            if (refs.Count == 0 && !hasRule) continue;
+            // 扩展槽允许分配前配置规则。
+            if (refs.Count == 0 && !hasRule && !game.IsExtendedRule(id)) continue;
             service._slots.Add(new EffectSlot
             {
                 Id = id,
@@ -96,6 +95,8 @@ public sealed class TreasureTransformService
 
     private (int Value, string Source) NativeValue(int effect, int start, int level, byte coverage, ExtraMode extraMode)
     {
+        if (effect >= 0x80 && Base.HasRelocatedKey && Base.Exe.Match(Base.KeyReadVa + 4, 0x3C,0x80,0x0F,0x83,0xA6,0,0,0))
+            return (start, "原值（扩展号跳过原生公式）");
         int value = start;
         string source = "原值";
         switch (Base.Version)

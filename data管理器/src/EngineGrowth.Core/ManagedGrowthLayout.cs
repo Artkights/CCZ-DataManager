@@ -10,7 +10,7 @@ internal sealed class GrowthTailPreservationRequiredException : Exception;
 
 internal static class ManagedGrowthLayout
 {
-    public static byte[] RestoreBaseline(TreasureTransformService service, TierProfile tier, byte[] before)
+    public static byte[] RestoreBaseline(TreasureTransformService service, TierProfile tier, byte[] before, List<GrowthCaveReservation> preserved)
     {
         var game = service.Base;
         if (!game.IsPatched && !tier.HasMarker) return before;
@@ -52,6 +52,27 @@ internal static class ManagedGrowthLayout
                 throw new InvalidDataException("既有档位显示指针已被其他补丁修改，不能重新布局。");
         }
         GrowthCaveAllocator.ValidateReservations(pe, footprints);
+        // Only fully replayed, live blocks can be cleared. Early builds put
+        // the first instruction at the NUL of the final fixed name (FE).
+        // TMR1 stores the fill byte. TIER1 does not, so accept only the known
+        // 洗隋 placeholder boundary and a corroborating zero tail for TIER1.
+        int repairStart = GrowthCaveAllocator.NameEnd64;
+        if (game.ExtendedRules64)
+        {
+            foreach (var block in footprints)
+            {
+                int start = pe.VaToOffset(block.Address);
+                if (start >= GrowthCaveAllocator.NameEnd64 || start + block.Length <= GrowthCaveAllocator.NameStart) continue;
+                bool knownTail = start == 0x9E186 &&
+                    before.AsSpan(0x9E180, 6).SequenceEqual(Convert.FromHexString("D4A4C1F44645")) &&
+                    start + block.Length + 16 <= before.Length &&
+                    before.AsSpan(start + block.Length, 16).IndexOfAnyExcept((byte)0) < 0;
+                bool provenZero = block.Owner == "质变" ? game.Cave!.OriginalBytes[0] == 0 : knownTail;
+                if (start < 0x9E180 || !provenZero || start + block.Length < GrowthCaveAllocator.NameEnd64)
+                    throw new InvalidDataException($"旧{block.Owner}块位于文件 0x{start:X}，无法确认扩展名称的原始边界。请从安装前备份恢复，未写入文件。");
+                repairStart = start;
+            }
+        }
         var after = before.ToArray();
         var image = new PeFile(game.ExePath, after);
         foreach (var range in reservations)
@@ -62,7 +83,17 @@ internal static class ManagedGrowthLayout
                 uint va = range.Address + (uint)i;
                 if (!footprints.Any(f => va >= f.Address && va < (ulong)f.Address + (uint)f.Length)
                     && before[offset + i] is not (0x00 or 0x90 or 0xCC))
-                    throw new GrowthTailPreservationRequiredException();
+                {
+                    if (repairStart == GrowthCaveAllocator.NameEnd64)
+                        throw new GrowthTailPreservationRequiredException();
+                    // A collision requires relocation even if a previous editor
+                    // left unrelated data after the authenticated payload.
+                    // Exclude the entire remaining tail from both allocations.
+                    if (footprints.Any(f => f.Address > va && f.Address < range.Address + range.Length))
+                        throw new InvalidDataException("旧空间尾部夹有另一补丁，无法确认所有权。");
+                    preserved.Add(new(va, range.Length - i, "旧补丁保留尾部"));
+                    break;
+                }
                 // Metadata records the transform block's original fill byte.
                 // Preserve unused fill tails exactly instead of repainting an
                 // entire historical reservation with NOPs.
@@ -70,6 +101,8 @@ internal static class ManagedGrowthLayout
                     after[offset + i] = range.Owner == "质变" ? game.Cave!.OriginalBytes[0] : (byte)0x90;
             }
         }
+        if (repairStart < GrowthCaveAllocator.NameEnd64)
+            Array.Clear(after, repairStart, GrowthCaveAllocator.NameEnd64 - repairStart);
         if (game.IsPatched) image.Patch(game.TransformEntryVa, game.EntryOriginal);
         if (tier.HasMarker)
         {
@@ -85,7 +118,7 @@ internal static class ManagedGrowthLayout
                 throw new InvalidDataException("既有档位显示指针已被其他补丁修改，不能重新布局。");
             image.Patch(tier.DisplayPointerVa + 1, BitConverter.GetBytes(tier.OriginalTableVa));
         }
-        if (HasForeignReference(image, reservations))
+        if (HasForeignReference(image, preserved.Count == 0 ? reservations : footprints))
             throw new InvalidDataException("旧成长代码洞仍被其他代码或数据引用，不能自动重新布局。");
         return after;
     }

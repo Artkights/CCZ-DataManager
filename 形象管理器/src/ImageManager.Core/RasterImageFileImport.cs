@@ -349,6 +349,25 @@ internal static class RasterImageFileImport
             var largeAssignment = assignments.SingleOrDefault(item => item.Role.Equals("large", StringComparison.OrdinalIgnoreCase))
                 ?? throw new InvalidDataException("每组图标必须有一张 large 素材。");
             var smallAssignment = assignments.SingleOrDefault(item => item.Role.Equals("small", StringComparison.OrdinalIgnoreCase));
+            if (request.Operation == ImageImportOperation.Replace)
+            {
+                var path = request.Resource.Paths.Single();
+                var start = request.Resource.Kind == ResourceKind.DllBitmap
+                    ? DllBitmapResourceCodec.IconBase(path, DllRecords(path).Min(record => record.Id)) : 1;
+                var id = Target(largeAssignment).LogicalId;
+                var small = checked(start + 2 * id);
+                foreach (var item in assignments)
+                {
+                    var target = Target(item);
+                    if (id < 0 || target.LogicalId != id || target.Kind != request.Resource.Kind ||
+                        !target.ResourceKey.Equals(request.Resource.Key, StringComparison.OrdinalIgnoreCase) ||
+                        target.Frames.Count != 2 || target.Frames.Any(frame =>
+                            !Path.GetFullPath(frame.SourcePath).Equals(Path.GetFullPath(path), StringComparison.OrdinalIgnoreCase)) ||
+                        target.Frames.Count(frame => frame.Action == "small" && frame.ImageNumber == small) != 1 ||
+                        target.Frames.Count(frame => frame.Action == "large" && frame.ImageNumber == checked(small + 1)) != 1)
+                        throw new InvalidDataException($"图标 {id} 与目标档案或大小图编号不符，应为 #{small} / #{small + 1}。请重新扫描。");
+                }
+            }
             using var largeSource = ImageImportRasterNormalization.Load(largeAssignment.SourcePath, token);
             using var smallSource = smallAssignment == null ? null : ImageImportRasterNormalization.Load(smallAssignment.SourcePath, token);
             if (request.Resource.Kind == ResourceKind.DllBitmap)
@@ -371,7 +390,7 @@ internal static class RasterImageFileImport
                 var target = Target(largeAssignment); label = target.DisplayName;
                 numbers = new[] { target.Frames.Single(frame => frame.Action == "small").ImageNumber,
                     target.Frames.Single(frame => frame.Action == "large").ImageNumber };
-                originals = numbers.Select(work.Archive.ReadDecoded).ToArray();
+                originals = numbers.Select(work.Archive.ReadDecoded).Select(BmpPayloadService.NormalizeLegacyIcon).ToArray();
                 foreach (var original in originals)
                 {
                     if (!ImageRendering.IsStandardImage(original)) throw new InvalidDataException("图标目标不是独立标准图片。");
@@ -382,7 +401,7 @@ internal static class RasterImageFileImport
             {
                 var complete = work.Archive.Entries.Count / 2 * 2;
                 if (complete < 2) throw new InvalidDataException("图标资源缺少可验证的完整大小图编码模板。");
-                originals = new[] { work.Archive.ReadDecoded(complete - 1), work.Archive.ReadDecoded(complete) };
+                originals = new[] { work.Archive.ReadDecoded(complete - 1), work.Archive.ReadDecoded(complete) }.Select(BmpPayloadService.NormalizeLegacyIcon).ToArray();
                 foreach (var original in originals)
                 {
                     if (!ImageRendering.IsStandardImage(original)) throw new InvalidDataException("图标模板不是独立标准图片。");
@@ -390,6 +409,8 @@ internal static class RasterImageFileImport
                 }
                 work.AppendPairs = true;
                 var first = work.Archive.Entries.Count / 2 * 2 + work.Appends.Count + 1;
+                if ((first - 1) / 2 > byte.MaxValue)
+                    _warnings.Add($"新图标编号 {(first - 1) / 2} 超出单字节图标字段 0–255，不能通过该字段引用。");
                 numbers = [first, first + 1]; label = $"{request.Resource.DisplayName} {(first - 1) / 2}";
             }
             using var oldSmall = BmpPayloadService.Decode(originals[0]);
@@ -444,13 +465,18 @@ internal static class RasterImageFileImport
             }
             else
             {
-                var baseId = records.Min(record => record.Id);
+                var baseId = DllBitmapResourceCodec.IconBase(path, records.Min(record => record.Id));
                 smallId = checked(Math.Max(records.Max(record => record.Id), DllUpdates(path).Select(update => update.Id).DefaultIfEmpty().Max()) + 1);
                 largeId = checked(smallId + 1);
                 if ((smallId - baseId) % 2 != 0) throw new InvalidDataException("DLL 末尾存在未配对图标，不能跳过缺项追加新的大小图组。");
                 if (largeId > ushort.MaxValue) throw new InvalidDataException("DLL 图标 ID 已达到上限。");
-                smallVariants = records.Where(record => record.Id == baseId).ToArray();
-                largeVariants = records.Where(record => record.Id == baseId + 1).ToArray();
+                if ((smallId - baseId) / 2 > byte.MaxValue)
+                    _warnings.Add("新图标编号超出单字节图标字段 0–255，不能通过该字段引用。");
+                var ids = records.Select(record => record.Id).ToHashSet();
+                var template = ids.Where(id => id >= baseId && (id - baseId) % 2 == 0 && ids.Contains(id + 1))
+                    .DefaultIfEmpty(-2).Min();
+                smallVariants = records.Where(record => record.Id == template).ToArray();
+                largeVariants = records.Where(record => record.Id == template + 1).ToArray();
             }
             if (smallVariants.Length == 0 || largeVariants.Length == 0) throw new InvalidDataException("DLL 缺少完整大小图对。");
             foreach (var variant in largeVariants)

@@ -219,7 +219,7 @@ internal static class ImageImportRasterNormalization
     }
 
     internal static bool IsMagenta(Color pixel)
-        => pixel.R >= 210 && pixel.B >= 210 && pixel.G <= 90 && Math.Abs(pixel.R - pixel.B) <= 70;
+        => pixel.R >= 247 && pixel.B >= 248 && pixel.G <= 8;
 
     internal static void RequireNoUnknownTail(byte[] bytes)
     {

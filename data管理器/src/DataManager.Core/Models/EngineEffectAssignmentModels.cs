@@ -124,6 +124,8 @@ public sealed record EngineEffectAssignmentCatalog
     /// <summary>Multi-effect alias groups: selector → effect keys (e.g. 0x80 → 锋刃+缮甲).</summary>
     public IReadOnlyDictionary<int, IReadOnlyList<string>> ItemEffectAliasGroups { get; init; } = new Dictionary<int, IReadOnlyList<string>>();
     /// <summary>Every physically defined item-effect name slot, including empty/reserved slots.</summary>
+    public IReadOnlyDictionary<int, DataManager.Core.Domain.ItemEffectSuffixSlot> ItemSuffixSlots { get; init; } = new Dictionary<int, DataManager.Core.Domain.ItemEffectSuffixSlot>();
+    public IReadOnlySet<int> WritableExtendedNames { get; init; } = new HashSet<int>();
     public IReadOnlyList<int> ItemEffectSlotIds { get; init; } = [];
     public IReadOnlyList<EngineEffectAssignmentEffect> Pool => Effects;
     public IReadOnlyList<int> KnownItemSelectors { get; init; } = [];

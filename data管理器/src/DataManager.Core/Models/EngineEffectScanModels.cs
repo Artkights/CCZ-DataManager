@@ -375,6 +375,7 @@ public sealed record EngineEffectScanRow
     public string ItemName { get; init; } = string.Empty;
     public long ItemNameSlotOffset { get; init; } = -1;
     /// <summary>6.6 item/equipment suffix type byte at Ekd5.exe +0x4CB6BA; null when the base has no verified table.</summary>
+    public bool ItemSuffixWritable { get; init; }
     public byte? ItemSuffixByte { get; init; }
     public string ItemSuffixLabel { get; init; } = string.Empty;
     public IReadOnlyList<EngineEffectCallSite> CallSiteDetails { get; init; } = [];
