@@ -675,7 +675,14 @@ public sealed class EngineConstantService
                         extra.Suffix.Length, extra.SuffixMask)
                 }).ToArray()
             }).ToArray()
-        }).ToArray();
+        }).Select(definition => definition.Id != "transform-override-threshold" ? definition :
+            definition with
+            {
+                // 洗隋在等级比较前增加了扩展号检查。独立签名不与原布局互相掩码。
+                Layouts = [.. definition.Layouts, new EngineConstantLayout("6.4 洗隋", 0x00420171, 0x1F571, 1,
+                    [0x74,0x04,0x3C,0x46,0x75,0x03,0x41,0xEB,0x05,0x6B,0xC9,0x03,0xD1,0xE9,0x3C,0x80,0x73,0x15,0x80,0xFA],
+                    [0x72,0x10,0x90,0x90,0x90,0x83,0xE8,0x1A,0x8A,0x80,0x6F,0x23,0x46,0x00], Bases: ["6.4"])]
+            }).ToArray();
     }
 
     // Short mov-immediate guards can repeat in several handlers. Reuse the nearby

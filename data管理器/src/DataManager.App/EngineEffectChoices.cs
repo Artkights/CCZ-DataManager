@@ -3,7 +3,8 @@ namespace DataManager.App;
 /// <summary>One selectable effect number with the same name shown by the item/job effect pages.</summary>
 public sealed record EngineEffectChoiceItem(int Id, string Name, bool Fallback = false)
 {
-    public override string ToString() => $"{Id}：{Name}";
+    public bool ShowHex { get; init; }
+    public override string ToString() => ShowHex ? $"{Id}：{Name}（0x{Id:X2}）" : $"{Id}：{Name}";
 }
 
 internal static class EngineEffectChoiceCombo

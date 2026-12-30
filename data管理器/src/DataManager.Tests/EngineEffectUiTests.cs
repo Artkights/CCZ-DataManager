@@ -31,6 +31,8 @@ internal static class EngineEffectUiTests
             TestSupport.Assert(list.Items[0]!.ToString()!.Contains('：'), "左侧列表不是 ID：名称 格式。");
             TestSupport.Assert(!form.PhysicalGridForSmokeTest.Visible, "引擎扫描页仍显示旧表格。");
             var detail = form.EngineDetailForSmokeTest;
+            detail.EditorPages.SelectedIndex = 1;
+            Pump();
             var version = form.WorkspaceForSmokeTest.ActiveProfile.Profile.Version;
             TestSupport.Assert(detail.Visible, "引擎详情面板未显示。");
             TestSupport.Assert(detail.TitleForSmokeTest.Contains('：'), "详情标题缺少 ID：名称。");
@@ -214,21 +216,40 @@ internal static class EngineEffectUiTests
                     "6.4 安全计算立即数证据缺少 mov cl,0x66。");
                 TestSupport.Assert(detail.EvidenceBoxForSmokeTest.Text.Contains("可写（定义 0x0043D02C）",
                     StringComparison.Ordinal), "6.4 安全计算立即数没有显示可写定义。");
-                var caveIndex = Enumerable.Range(0, list.Items.Count)
-                    .FirstOrDefault(index => list.Items[index]?.ToString()?.StartsWith("159：", StringComparison.Ordinal) == true, -1);
-                TestSupport.Assert(caveIndex >= 0, "6.4 左侧列表缺少特效 159。");
-                list.SelectedIndex = caveIndex;
-                Pump();
-                TestSupport.Assert(detail.SelectCallByAddress(0x004D0023), "6.4 代码洞特效调用不存在。");
-                Pump();
-                TestSupport.Assert(detail.EvidenceBoxForSmokeTest.Text.Contains("跳转来源 0x004CFFFD",
-                    StringComparison.Ordinal), "6.4 代码洞调用证据缺少跳转来源。");
-                TestSupport.Assert(detail.PersonalIdComboForSmokeTest.Enabled, "6.4 代码洞个人号不可编辑。");
-                TestSupport.Assert(detail.SelectCallByAddress(0x0041A447), "6.4 代码洞调用 0x0041A447 不存在。");
-                Pump();
-                TestSupport.Assert(detail.EvidenceBoxForSmokeTest.Text.Contains("代码洞 0x0041A430", StringComparison.Ordinal) &&
-                                  detail.EvidenceBoxForSmokeTest.Text.Contains("0x00407D11", StringComparison.Ordinal),
-                    "6.4 0x0041A447 证据没有标记由 0x00407D11 跳转进入代码洞 0x0041A430。");
+                if (DataManager.Core.Binary.HashService.Sha256(Path.Combine(copy, "Ekd5.exe")) ==
+                    "6F50B9FE408753EE7CD224D6997933CC0740B8CA8775190FFA9A76724E14D726")
+                {
+                    foreach (var (id, address, entry) in new[] { (1, 0x0045EEC1u, 0x0045EEB6u), (2, 0x0045F00Bu, 0x0045F000u) })
+                    {
+                        form.SelectEngineEffectForSmokeTest(id);
+                        Pump();
+                        var call = smokeReport!.Effects.Single(row => row.EffectId == id).CallSiteDetails.Single(c => c.CallAddress == address);
+                        TestSupport.Assert(detail.SelectCallByAddress(address) && call.ReachCaveEntry == entry,
+                            $"洗隋特效 {id} 调用定位失败");
+                        Pump();
+                        TestSupport.Assert(detail.CurrentCallAddress == address &&
+                            detail.EvidenceBoxForSmokeTest.Text.Contains($"0x{entry:X8}", StringComparison.OrdinalIgnoreCase),
+                            $"洗隋特效 {id} 的来源证据不匹配");
+                    }
+                }
+                else
+                {
+                    var caveIndex = Enumerable.Range(0, list.Items.Count)
+                        .FirstOrDefault(index => list.Items[index]?.ToString()?.StartsWith("159：", StringComparison.Ordinal) == true, -1);
+                    TestSupport.Assert(caveIndex >= 0, "6.4 左侧列表缺少特效 159。");
+                    list.SelectedIndex = caveIndex;
+                    Pump();
+                    TestSupport.Assert(detail.SelectCallByAddress(0x004D0023), "6.4 代码洞特效调用不存在。");
+                    Pump();
+                    TestSupport.Assert(detail.EvidenceBoxForSmokeTest.Text.Contains("跳转来源 0x004CFFFD",
+                        StringComparison.Ordinal), "6.4 代码洞调用证据缺少跳转来源。");
+                    TestSupport.Assert(detail.PersonalIdComboForSmokeTest.Enabled, "6.4 代码洞个人号不可编辑。");
+                    TestSupport.Assert(detail.SelectCallByAddress(0x0041A447), "6.4 代码洞调用 0x0041A447 不存在。");
+                    Pump();
+                    TestSupport.Assert(detail.EvidenceBoxForSmokeTest.Text.Contains("代码洞 0x0041A430", StringComparison.Ordinal) &&
+                                      detail.EvidenceBoxForSmokeTest.Text.Contains("0x00407D11", StringComparison.Ordinal),
+                        "6.4 0x0041A447 证据没有标记由 0x00407D11 跳转进入代码洞 0x0041A430。");
+                }
             }
             if (detail.InternalGridForSmokeTest.Rows.Count > 0)
             {
@@ -613,11 +634,15 @@ internal static class EngineEffectUiTests
                         SetWindowPos(form.Handle, IntPtr.Zero, -30000, -30000, size.Width, size.Height, 0x0010 | 0x0004 | 0x0400);
                     form.PerformLayout();
                     Pump(10);
+                    detail.EditorPages.SelectedIndex = 0;
+                    Pump();
                     Console.WriteLine($"UI_SIZE {version}/{size.Width}x{size.Height}: form={form.ClientSize} detail={detail.Size} dpi={detail.DeviceDpi} rows={detail.TextRowHeightForSmokeTest}/{detail.CallRowHeightForSmokeTest} body={detail.BodySizeForSmokeTest} sections={detail.TextSectionHeightForSmokeTest}/{detail.CallSectionHeightForSmokeTest}/{detail.CallsSectionHeightForSmokeTest} grid={detail.CallsGridForSmokeTest.Height} name={detail.NameEditorForSmokeTest.Height}/{detail.NameEditorForSmokeTest.Editor.Height} desc={detail.DescriptionEditorForSmokeTest.Height}/{detail.DescriptionEditorForSmokeTest.Editor.Height} font={detail.Font.Height}");
                     TestSupport.Assert(detail.NameEditorForSmokeTest.Editor.Height >= detail.NameEditorForSmokeTest.Editor.Font.Height,
                         $"{version}/{size} 名称编辑框被压缩。");
                     TestSupport.Assert(detail.DescriptionEditorForSmokeTest.Editor.Height >= detail.DescriptionEditorForSmokeTest.Editor.Font.Height * 2,
                         $"{version}/{size} 说明编辑框被压缩。");
+                    detail.EditorPages.SelectedIndex = 1;
+                    Pump();
                     TestSupport.Assert(detail.CallsGridForSmokeTest.Height >= 60, $"{version}/{size} 调用点表格被压缩。");
                     using var bitmap = new Bitmap(form.Width, form.Height);
                     form.DrawToBitmap(bitmap, new Rectangle(Point.Empty, bitmap.Size));

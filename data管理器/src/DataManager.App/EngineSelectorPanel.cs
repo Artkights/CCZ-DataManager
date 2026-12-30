@@ -13,19 +13,19 @@ public sealed class EngineSelectorPanel : UserControl
 {
     private readonly Label _title = new() { AutoSize = false, Dock = DockStyle.Top, Height = 30, Font = new Font(SystemFonts.MessageBoxFont!, FontStyle.Bold) };
     private readonly Label _shared = new() { Dock = DockStyle.Top, Height = 24, AutoEllipsis = true, TextAlign = ContentAlignment.MiddleLeft };
-    private readonly FlowLayoutPanel _commands = new() { Dock = DockStyle.Top, Height = 38, WrapContents = false, AutoScroll = true };
+    internal TabControl Views { get; } = new() { Dock = DockStyle.Fill };
     private readonly Button _bind = new() { Text = "分配所选效果", AutoSize = true };
     private readonly Button _unbind = new() { Text = "解除绑定", AutoSize = true };
     private readonly Button _value = new() { Text = "修改特效值", AutoSize = true };
-    private readonly Button _ownerSelector = new() { Text = "修改宝物selector", AutoSize = true };
-    private readonly Button _name = new() { Text = "修改名称", AutoSize = true };
+    private readonly Button _ownerSelector = new() { Text = "更换宝物特效号", AutoSize = true };
+    private readonly Button _name = new() { Text = "特效号改名", AutoSize = true };
     private readonly Button _suffix = new() { Text = "修改后缀", AutoSize = true };
-    private readonly Button _write = new() { Text = "预览并写入全部草稿", AutoSize = true };
-    private readonly Button _discard = new() { Text = "撤销分配草稿", AutoSize = true };
+    private readonly Button _write = new() { Text = "预览并写入", AutoSize = true };
+    private readonly Button _discard = new() { Text = "放弃分配草稿", AutoSize = true };
     private readonly DataGridView _owners = CreateGrid([("宝物ID", 12f, 58), ("宝物名", 34f, 120), ("类型", 22f, 90), ("特效值", 32f, 90)]);
-    private readonly DataGridView _assigned = CreateGrid([("特效行号", 10f, 58), ("特效名", 19f, 120), ("绑定类型", 12f, 86), ("装备匹配号", 12f, 86), ("特效值", 14f, 90), ("特效说明", 33f, 150)]);
-    private readonly DataGridView _pool = CreateGrid([("特效行号", 10f, 58), ("特效名", 19f, 120), ("绑定类型", 12f, 86), ("装备匹配号", 12f, 86), ("特效值", 14f, 90), ("特效说明", 33f, 150)]);
-    private readonly TextBox _poolSearch = new() { Width = 235, PlaceholderText = "搜索特效名/特效号/selector/宝物" };
+    private readonly DataGridView _assigned = CreateGrid([("特效行号", 10f, 86), ("特效名", 19f, 120), ("绑定类型", 12f, 91), ("宝物特效号", 12f, 100), ("特效值", 14f, 90), ("特效说明", 33f, 150)]);
+    private readonly DataGridView _pool = CreateGrid([("特效行号", 10f, 86), ("特效名", 19f, 120), ("绑定类型", 12f, 91), ("宝物特效号", 12f, 100), ("特效值", 14f, 90), ("特效说明", 33f, 150)]);
+    private readonly TextBox _poolSearch = new() { Width = 235, PlaceholderText = "筛选特效行号、名称或宝物" };
     private readonly ComboBox _poolKind = new() { Width = 130, DropDownStyle = ComboBoxStyle.DropDownList };
     private readonly Label _poolSummary = new() { AutoSize = true, ForeColor = Color.DimGray, Margin = new Padding(8, 6, 0, 0) };
     private IReadOnlyList<EngineAssignmentDisplayRow> _poolRows = [];
@@ -39,39 +39,30 @@ public sealed class EngineSelectorPanel : UserControl
         Dock = DockStyle.Fill;
         Padding = new Padding(2, 4, 2, 0);
 
-        _commands.Controls.AddRange([_bind, _unbind, _value, _ownerSelector, _name, _suffix, _write, _discard]);
-        var ownersBox = new Panel { Dock = DockStyle.Fill, Padding = new Padding(0, 2, 0, 2) };
-        ownersBox.Controls.Add(_owners);
-        ownersBox.Controls.Add(new Label { Text = "拥有该 selector 的宝物（特效值 N 属于每件宝物）", Dock = DockStyle.Top, Height = 24 });
-
-        var assignedBox = new Panel { Dock = DockStyle.Fill, Padding = new Padding(0, 2, 0, 2) };
-        assignedBox.Controls.Add(_assigned);
-        assignedBox.Controls.Add(new Label { Text = "已绑定效果", Dock = DockStyle.Top, Height = 24 });
-
-        var poolBox = new Panel { Dock = DockStyle.Fill, Padding = new Padding(0, 2, 0, 2) };
+        var bindings = new TabPage("效果绑定");
+        var gear = new TabPage("关联宝物");
+        Views.TabPages.AddRange([bindings, gear]);
+        var ownersBox = EngineLayout.Section(_owners, EngineLayout.Bar(
+            new Label { Text = "特效值按宝物单独设置" }, _value, _ownerSelector));
+        gear.Controls.Add(ownersBox);
+        var assignedBox = EngineLayout.Section(_assigned, EngineLayout.Bar(
+            new Label { Text = "已绑定特效" }, _name, _suffix, _unbind));
         _poolKind.Items.AddRange(["全部", "调用点型", "静态数值型", "只读/未定位", "原生能力"]);
         _poolKind.SelectedIndex = 0;
-        var poolHeader = new FlowLayoutPanel { Dock = DockStyle.Top, Height = 30, WrapContents = false, AutoScroll = true };
-        poolHeader.Controls.Add(new Label { Text = "可分配效果", AutoSize = true, Margin = new Padding(0, 7, 8, 0) });
-        poolHeader.Controls.Add(_poolSearch);
-        poolHeader.Controls.Add(_poolKind);
-        poolHeader.Controls.Add(_poolSummary);
-        poolBox.Controls.Add(_pool);
-        poolBox.Controls.Add(poolHeader);
-
-        var body = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 3, Margin = Padding.Empty };
+        var poolBox = EngineLayout.Section(_pool, EngineLayout.Bar(_poolSearch, _poolKind, _poolSummary, _bind));
+        var body = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 2, Margin = Padding.Empty };
         body.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
-        body.RowStyles.Add(new RowStyle(SizeType.Percent, 33));
-        body.RowStyles.Add(new RowStyle(SizeType.Percent, 33));
-        body.RowStyles.Add(new RowStyle(SizeType.Percent, 34));
-        body.Controls.Add(ownersBox, 0, 0);
-        body.Controls.Add(assignedBox, 0, 1);
-        body.Controls.Add(poolBox, 0, 2);
-
-        Controls.Add(body);
-        Controls.Add(_commands);
-        Controls.Add(_shared);
-        Controls.Add(_title);
+        body.RowStyles.Add(new RowStyle(SizeType.Percent, 42));
+        body.RowStyles.Add(new RowStyle(SizeType.Percent, 58));
+        body.Controls.Add(assignedBox, 0, 0);
+        body.Controls.Add(poolBox, 0, 1);
+        bindings.Controls.Add(body);
+        Controls.Add(Views);
+        Controls.Add(EngineLayout.Bar(_title, _shared, _write, _discard));
+        _poolSummary.AutoEllipsis = true;
+        _poolSummary.MaximumSize = new Size(210, 0);
+        _shared.AutoSize = true;
+        _shared.ForeColor = Color.DimGray;
 
         _bind.Click += (_, _) => { if (Selected(_pool) is { Selectable: true } row) BindRequested?.Invoke(this, new(row)); };
         _unbind.Click += (_, _) => { if (Selected(_assigned) is { Selectable: true } row) UnbindRequested?.Invoke(this, new(row)); };
@@ -134,6 +125,8 @@ public sealed class EngineSelectorPanel : UserControl
         {
             _title.Text = title;
             _shared.Text = shared;
+            Views.TabPages[1].Text = $"关联宝物（{owners.Count}）";
+            var selectedOwner = Selected(_owners)?.SelectionKey;
             _canBind = canBind;
             _hasPending = hasPending;
             _selectorNames = selectorNames ?? new Dictionary<int, string>();
@@ -142,9 +135,17 @@ public sealed class EngineSelectorPanel : UserControl
             _poolRows = pool;
             ApplyPoolFilter();
             SelectFirst(_owners);
+            if (selectedOwner != null)
+                foreach (DataGridViewRow candidate in _owners.Rows)
+                    if (candidate.Tag is EngineAssignmentDisplayRow entry && entry.SelectionKey == selectedOwner)
+                    {
+                        _owners.CurrentCell = candidate.Cells[0];
+                        candidate.Selected = true;
+                        break;
+                    }
             SelectFirst(_assigned);
             _name.Enabled = canEditName;
-            _suffix.Enabled = canEditSuffix;
+            _suffix.Enabled = canEditSuffix && canBind;
         }
         finally { _binding = false; }
         RefreshCommands();
@@ -155,8 +156,9 @@ public sealed class EngineSelectorPanel : UserControl
         _binding = true;
         try
         {
-            _title.Text = "宝物特效";
-            _shared.Text = message;
+            _shared.Text = string.Empty;
+            _title.Text = message;
+            Views.TabPages[1].Text = "关联宝物";
             _owners.Rows.Clear();
             _assigned.Rows.Clear();
             _pool.Rows.Clear();

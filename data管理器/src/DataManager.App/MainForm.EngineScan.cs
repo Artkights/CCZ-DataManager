@@ -12,7 +12,10 @@ public sealed partial class MainForm
     private readonly FlowLayoutPanel _engineFilterHost = new()
     {
         Dock = DockStyle.Top,
-        Height = 30,
+        AutoSize = true,
+        AutoSizeMode = AutoSizeMode.GrowAndShrink,
+        FlowDirection = FlowDirection.TopDown,
+        WrapContents = false,
         Padding = new Padding(2, 3, 2, 2),
         Visible = false
     };
@@ -39,8 +42,23 @@ public sealed partial class MainForm
     private async void ShowEngineScanView(bool forceRescan = false)
     {
         if (IsDisposed || Disposing) return;
+        // Hosts that pump WinForms manually may lose their context after DoEvents.
+        // Capture a UI dispatcher before the asynchronous fingerprint and scan.
+        if (SynchronizationContext.Current is not WindowsFormsSynchronizationContext)
+            SynchronizationContext.SetSynchronizationContext(new WindowsFormsSynchronizationContext());
         _historyFilter.Visible = false;
         _engineSubTabs.Visible = true;
+        if (_navigationSplit != null) _navigationSplit.Panel1Collapsed = EngineSubpage == EnginePage.Constants;
+        _engineItemBySelector.Visible = EngineSubpage == EnginePage.Items;
+        _engineShowEmptySelectors.Visible = EngineSubpage == EnginePage.Items && _engineItemBySelector.Checked;
+        _engineEntityFilter.PlaceholderText = EngineSubpage switch
+        {
+            EnginePage.Jobs => "筛选兵种编号或名称",
+            EnginePage.Persons => "筛选人物编号或姓名",
+            EnginePage.Items when !_engineItemBySelector.Checked => "筛选宝物编号或名称",
+            EnginePage.Items or EnginePage.Transform => "筛选特效号或名称",
+            _ => "筛选特效行号或名称"
+        };
         // Docked headers must be laid out before the Fill siblings.
         _engineSubTabs.SendToBack();
         // 常量是整页子页，切换子页时只保留当前页；公式页是独立顶级页。
@@ -56,15 +74,17 @@ public sealed partial class MainForm
         }
         _entityList.Visible = true;
         _quickLookup.Visible = true;
-        _engineDetail.Visible = true;
-        _engineDetail.BringToFront();
+        _engineItemAssignments.Visible = false;
+        _engineSelectorAssignments.Visible = false;
+        _engineJobAssignments.Visible = false;
+        _enginePersonAssignments.Visible = false;
+        _engineDetail.Visible = EngineSubpage == EnginePage.Effects || _engineReport == null;
+        if (_engineDetail.Visible) _engineDetail.BringToFront();
         _grid.Visible = false;
         _engineFilterHost.Visible = true;
         _engineOnlyWithCalls.Visible = EngineSubpage == EnginePage.Effects;
-        _engineItemBySelector.Visible = EngineSubpage == EnginePage.Items;
-        _engineShowEmptySelectors.Visible = EngineSubpage == EnginePage.Items;
         if (_navigationSplit != null) _navigationSplit.SplitterDistance = EngineSubpage == EnginePage.Items ? 300 : 246;
-        _engineFilterHost.Height = EngineSubpage is EnginePage.Effects or EnginePage.Items ? 60 : 32;
+
         if (string.IsNullOrWhiteSpace(_workspace.RootPath))
         {
             _engineReport = null;
@@ -88,7 +108,7 @@ public sealed partial class MainForm
         catch (Exception ex)
         {
             if (!IsDisposed && !Disposing && requestVersion == _engineViewRequestVersion && _workspace.RootPath == requestedRoot)
-                _engineDetail.ShowEmpty("引擎读取失败：" + ex.Message);
+                SetStatus("引擎读取失败：" + ex.Message, true);
             return;
         }
         if (IsDisposed || Disposing || !IsEngineTab || requestVersion != _engineViewRequestVersion ||
@@ -96,7 +116,9 @@ public sealed partial class MainForm
         var reuse = !forceRescan && _engineReport != null && _engineReportFingerprint == fingerprint;
         if (reuse)
         {
-            _engineDetail.BindReport(_workspace, _engineReport!);
+            // Refilling the suffix choices clears native selections. Preserve the
+            // editor while a draft is open and the scanned files are unchanged.
+            if (!_engineDetail.HasPendingChanges) _engineDetail.BindReport(_workspace, _engineReport!);
         }
         else
         {
@@ -207,15 +229,15 @@ public sealed partial class MainForm
             if (_engineDetail.HasPendingChanges)
             {
                 // Refreshing the report must never discard an unwritten edit.
-                _quickLookup.SetOptions(_engineRows.Select(row => new IdNameOption(row.EffectId, row.Name)));
-                _quickLookup.SetBoundValue((_engineDetail.CurrentEffectId ?? selected).ToString(CultureInfo.InvariantCulture));
+                _quickLookup.SetOptions(_engineRows.Select(row => new IdNameOption(row.EffectId, EngineRowName(row.EffectId))));
+                SetEngineLookup((_engineDetail.CurrentEffectId ?? selected));
             }
             else
             {
                 SelectEngineChoice(selected);
                 _engineDetail.BindEffect(selected);
-                _quickLookup.SetOptions(_engineRows.Select(row => new IdNameOption(row.EffectId, row.Name)));
-                _quickLookup.SetBoundValue(selected.ToString(CultureInfo.InvariantCulture));
+                _quickLookup.SetOptions(_engineRows.Select(row => new IdNameOption(row.EffectId, EngineRowName(row.EffectId))));
+                SetEngineLookup(selected);
             }
         }
         else
@@ -235,16 +257,13 @@ public sealed partial class MainForm
     private void UpdateEngineStatus()
     {
         if (_engineReport is not { } report) return;
-        SetStatus($"引擎 {report.EngineVersion}：特效 {report.Effects.Count}；" +
-                  $"调用点 {report.CallSiteCount}（静态 {report.ResolvedCallSiteCount}，" +
-                  $"动态 {report.DynamicCallSiteCount}，未解析 {report.UnresolvedCallSiteCount}；" +
-                  $"内部 {report.InternalCallSiteCount}，未归属 {report.UnassignedCalls.Count}，" +
-                  $"派生 {report.DerivedCallCount}（包装 {report.Wrappers.Count}），" +
-                  $"表驱动 {report.TableCallCount}，循环展开 {report.LoopCallCount}，" +
-                  $"派生/表驱动独有特效 {report.DerivedOnlyEffectIds.Count}，" +
-                  $"代码洞进入 {report.CaveEntryCallCount}，仅死代码 {report.UnreachableOnlyEffectIds.Count}，" +
-                  $"未对齐 E8 {report.UnalignedCallCount}，" +
-                  $"无调用 {report.UnreferencedEffectIds.Count}）。");
+        SetStatus($"引擎 {report.EngineVersion} · 特效 {report.Effects.Count} · 调用点 {report.CallSiteCount} · 内部 {report.InternalCallSiteCount} · 未归属 {report.UnassignedCalls.Count} · 未对齐 E8 {report.UnalignedCallCount}");
+    }
+
+    private void SetEngineLookup(int id)
+    {
+        var option = _quickLookup.Options.FirstOrDefault(entry => entry.Id == id);
+        _quickLookup.SetBoundValue(option == null ? id.ToString(CultureInfo.InvariantCulture) : _quickLookup.GetDisplayText(option));
     }
 
     private void PopulateEngineEntityList()
@@ -260,8 +279,9 @@ public sealed partial class MainForm
             {
                 if (_engineOnlyWithCalls.Checked && !row.HasCalls) continue;
                 var filter = _engineEntityFilter.Text.Trim();
-                if (filter.Length > 0 && !$"{row.EffectId}：{row.Name}".Contains(filter, StringComparison.OrdinalIgnoreCase)) continue;
-                _entityList.Items.Add(new EngineEffectChoice(row.EffectId, row.Name, row.HasCalls,
+                var name = EngineRowName(row.EffectId);
+                if (filter.Length > 0 && !(row.EffectId == current && _engineDetail.HasPendingChanges) && !$"{row.EffectId}：{name}".Contains(filter, StringComparison.OrdinalIgnoreCase)) continue;
+                _entityList.Items.Add(new EngineEffectChoice(row.EffectId, name, row.HasCalls,
                     _engineDetail.IsPending(row.EffectId)));
             }
             var index = current is { } id
@@ -288,7 +308,7 @@ public sealed partial class MainForm
         else if (_entityList.Items.Count == 0)
             _engineDetail.ShowEmpty("没有可显示的特效。");
         if (EngineListSelection() is { } selected)
-            _quickLookup.SetBoundValue(selected.ToString(CultureInfo.InvariantCulture));
+            SetEngineLookup(selected);
         UpdateEngineStatus();
     }
 
@@ -315,14 +335,17 @@ public sealed partial class MainForm
         }
         if (_engineOnlyWithCalls.Checked && !row.HasCalls)
             _engineOnlyWithCalls.Checked = false;
-        if (_entityList.Items.Cast<EngineEffectChoice>().All(choice => choice.Id != effectId))
+        if (_entityList.Items.OfType<EngineEffectChoice>().All(choice => choice.Id != effectId))
+        {
+            _engineEntityFilter.Clear();
             PopulateEngineEntityList();
+        }
         SelectEngineChoice(effectId);
         if (!ConfirmSwitchEngineEffect(effectId)) { RestoreEngineSelection(); return; }
         SelectEngineChoice(effectId);
         _engineDetail.BindEffect(effectId);
-        _quickLookup.SetOptions(_engineRows.Select(item => new IdNameOption(item.EffectId, item.Name)));
-        _quickLookup.SetBoundValue(effectId.ToString(CultureInfo.InvariantCulture));
+        _quickLookup.SetOptions(_engineRows.Select(item => new IdNameOption(item.EffectId, EngineRowName(item.EffectId))));
+        SetEngineLookup(effectId);
     }
 
     private bool ConfirmSwitchEngineEffect(int targetId)

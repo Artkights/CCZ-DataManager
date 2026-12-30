@@ -76,13 +76,17 @@ internal static class EngineAssignmentUiTests
                     .Select(column => column.HeaderText).SequenceEqual(new[] { "宝物ID", "宝物名", "类型", "特效值" }),
                 "拥有宝物子表没有保持四列约定。");
             TestSupport.Assert(selectorPanel.AssignedGridForSmokeTest.Columns.Cast<DataGridViewColumn>()
-                    .Select(column => column.HeaderText).SequenceEqual(new[] { "特效行号", "特效名", "绑定类型", "装备匹配号", "特效值", "特效说明" }),
+                    .Select(column => column.HeaderText).SequenceEqual(new[] { "特效行号", "特效名", "绑定类型", "宝物特效号", "特效值", "特效说明" }),
                 "已绑定效果表没有 selector 列。");
             TestSupport.Assert(selectorPanel.SharedForSmokeTest.Contains("宝物特效号", StringComparison.Ordinal),
                 "selector 视图没有显示宝物特效号摘要。");
             TestSupport.Assert(selectorPanel.OwnersGridForSmokeTest.Rows.Count > 0 || selectorPanel.AssignedGridForSmokeTest.Rows.Count > 0,
                 "selector 视图的 owner/效果表为空。");
+            selectorPanel.Views.SelectedIndex = 1;
+            Pump();
             TestSupport.Assert(selectorPanel.OwnersGridForSmokeTest.Height >= 50, "selector 视图拥有宝物表被压缩。");
+            selectorPanel.Views.SelectedIndex = 0;
+            Pump();
             TestSupport.Assert(selectorPanel.AssignedGridForSmokeTest.Height >= 65, "selector 视图已绑定效果表被压缩。");
             TestSupport.Assert(selectorPanel.PoolGridForSmokeTest.Height >= 65, "selector 视图可分配效果表被压缩。");
             var poolSearch = selectorPanel.PoolSearchForSmokeTest;
@@ -182,7 +186,7 @@ internal static class EngineAssignmentUiTests
             TestSupport.Assert(items.Visible && !selectorPanel.Visible, "取消“按宝物特效号”后没有回到按宝物视图。");
             TestSupport.Assert(items.Visible && !form.EngineDetailForSmokeTest.Visible, "宝物子页可见性不正确。");
             TestSupport.Assert(form.EntityListForSmokeTest.Items.Count > 100, "宝物页左列没有同步。");
-            TestSupport.Assert(items.SharedForSmokeTest.Contains("当前装备特效号：", StringComparison.Ordinal), "宝物页没有显示共享匹配号。");
+            TestSupport.Assert(items.SharedForSmokeTest.Contains("当前宝物特效号：", StringComparison.Ordinal), "宝物页没有显示共享匹配号。");
             if (Path.GetFileName(sourceRoot).Contains("国庆", StringComparison.Ordinal))
                 TestSupport.Assert(!items.SharedForSmokeTest.Contains("165：", StringComparison.Ordinal), "共享装备号错误地纳入独立namespace中的消耗品165。");
             AssertColumns(items);

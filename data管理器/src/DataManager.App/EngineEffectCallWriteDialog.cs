@@ -100,7 +100,7 @@ public sealed class EngineEffectCallWriteDialog : Form
         fields.Controls.Add(_valueModeCombo, 1, 1);
         fields.Controls.Add(FieldLabel("叠加方式"), 2, 1);
         fields.Controls.Add(_stackingCombo, 3, 1);
-        fields.Controls.Add(FieldLabel("装备特效号"), 0, 2);
+        fields.Controls.Add(FieldLabel("宝物特效号"), 0, 2);
         fields.Controls.Add(_itemIdCombo, 1, 2);
         fields.Controls.Add(FieldLabel("兵种特效号"), 2, 2);
         fields.Controls.Add(_personalIdCombo, 3, 2);

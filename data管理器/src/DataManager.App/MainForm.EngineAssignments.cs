@@ -15,7 +15,7 @@ public sealed partial class MainForm
     private readonly EngineAssignmentPanel _engineJobAssignments = new(true) { Visible = false };
     private readonly EngineAssignmentPanel _enginePersonAssignments = new(false, true) { Visible = false };
     private readonly CheckBox _engineItemBySelector = new() { Text = "按宝物特效号", AutoSize = true, Checked = true, Visible = false };
-    private readonly CheckBox _engineShowEmptySelectors = new() { Text = "显示空名称槽", AutoSize = true, Checked = true, Visible = false };
+    private readonly CheckBox _engineShowEmptySelectors = new() { Text = "包含无宝物的特效号", AutoSize = true, Checked = true, Visible = false };
     private readonly TextBox _engineEntityFilter = new() { Width = 218, PlaceholderText = "筛选左侧编号或名称" };
     private readonly Dictionary<EnginePage, string> _engineEntityFilters = [];
     private readonly EngineEffectAssignmentService _engineAssignmentService = new();
@@ -37,9 +37,20 @@ public sealed partial class MainForm
     private void InitializeEngineAssignmentNavigation()
     {
         _engineFilterHost.Controls.Add(_engineCancelScan);
+        _engineFilterHost.SizeChanged += (_, _) =>
+        {
+            var width = _engineFilterHost.ClientSize.Width - _engineFilterHost.Padding.Horizontal - _engineEntityFilter.Margin.Horizontal;
+            if (width > 60) _engineEntityFilter.Width = width;
+        };
+        _engineEntityFilter.KeyDown += (_, e) =>
+        {
+            if (e.KeyCode == Keys.Escape) { _engineEntityFilter.Clear(); e.SuppressKeyPress = true; }
+            else if (e.KeyCode == Keys.Enter) { _entityList.Focus(); e.SuppressKeyPress = true; }
+        };
         _engineCancelScan.Click += (_, _) => { CancelEngineScan(); _engineCancelScan.Visible = false; SetStatus("引擎扫描已取消；再次进入子页可重新扫描。"); };
         _engineItemBySelector.CheckedChanged += (_, _) =>
         {
+            _engineShowEmptySelectors.Visible = EngineSubpage == EnginePage.Items && _engineItemBySelector.Checked;
             if (!IsEngineTab || EngineSubpage != EnginePage.Items) return;
             ShowEngineAssignmentView();
         };
@@ -156,64 +167,29 @@ public sealed partial class MainForm
         catch (Exception ex) { SetStatus("特效号下拉列表读取失败：" + ex.Message, true); }
     }
 
-    /// <summary>装备特效号的候选立即数，后缀显示拥有该 selector 的宝物名称。</summary>
-    private static IReadOnlyList<EngineEffectChoiceItem> BuildItemEffectChoices(
-        EngineEffectAssignmentCatalog catalog, IReadOnlyList<EngineEffectAssignmentEffect> effects)
+    private static string SelectorName(EngineEffectAssignmentCatalog catalog, int id)
     {
-        var owners = catalog.Items
-            .Where(item => item.SelectorFileOffset >= 0 && item.Selector is >= 0 and < 255 &&
-                !IsPlaceholderItemName(item.Name))
-            .GroupBy(item => item.Selector)
-            .ToDictionary(group => group.Key,
-                group => group.Select(item => item.Name).Where(name => !string.IsNullOrWhiteSpace(name))
-                    .Distinct(StringComparer.Ordinal).ToArray());
-        var ids = catalog.KnownItemSelectors
-            .Concat(effects.SelectMany(effect => effect.ItemSelectors))
-            .Concat(catalog.ItemEffectSlotIds)
-            .Where(id => id is >= 0 and < 255)
-            .Distinct().Order().ToArray();
-        var effectsByKey = effects.ToDictionary(effect => effect.Key, StringComparer.Ordinal);
-        return ids.Select(id =>
-        {
-            var name = owners.TryGetValue(id, out var names) && names.Length > 0
-                ? string.Join("/", names)
-                : catalog.ItemEffectNames.TryGetValue(id, out var slotName) && !string.IsNullOrWhiteSpace(slotName)
-                    ? slotName
-                    : id < 0x1A ? "未分配" : "空槽";
-            if (catalog.ItemEffectAliasGroups.TryGetValue(id, out var aliasKeys))
-            {
-                var aliasNames = aliasKeys.Where(effectsByKey.ContainsKey).Select(key => effectsByKey[key].Name).Distinct().ToArray();
-                if (aliasNames.Length > 0) name = $"{name}（{string.Join("/", aliasNames)}）";
-            }
-            else if (catalog.ItemEffectAliases.TryGetValue(id, out var effectKey) &&
-                effectsByKey.TryGetValue(effectKey, out var aliasEffect))
-                name = $"{name}（{aliasEffect.Name}）";
-            return new EngineEffectChoiceItem(id, name);
-        }).ToArray();
+        if (id == 255) return "未分配";
+        if (catalog.ItemEffectNames.TryGetValue(id, out var text) && !string.IsNullOrWhiteSpace(text)) return text;
+        return catalog.Selectors.FirstOrDefault(slot => slot.Selector == id)?.Name ?? "未命名（空槽）";
     }
 
-    private static bool IsPlaceholderItemName(string name)
-        => string.IsNullOrWhiteSpace(name) || name is "空闲" or "空槽" or "未使用" or "保留" or "FF-End" or "End";
-
-    /// <summary>兵种特效号的候选立即数，后缀显示拥有该特效行的兵种名称。</summary>
-    private static IReadOnlyList<EngineEffectChoiceItem> BuildJobEffectChoices(
+    private static IReadOnlyList<EngineEffectChoiceItem> BuildItemEffectChoices(
         EngineEffectAssignmentCatalog catalog, IReadOnlyList<EngineEffectAssignmentEffect> effects)
+        => catalog.KnownItemSelectors.Concat(effects.SelectMany(effect => effect.ItemSelectors))
+            .Concat(catalog.ItemEffectSlotIds).Where(id => id is >= 0 and < 255).Distinct().Order()
+            .Select(id => new EngineEffectChoiceItem(id, SelectorName(catalog, id)) { ShowHex = true }).ToArray();
+
+    private IReadOnlyList<EngineEffectChoiceItem> BuildJobEffectChoices(
+        EngineEffectAssignmentCatalog catalog, IReadOnlyList<EngineEffectAssignmentEffect> effects)
+        => effects.Where(effect => effect.PersonalEffectId is >= 0 and < 255)
+            .Select(effect => effect.PersonalEffectId!.Value).Distinct().Order()
+            .Select(id => new EngineEffectChoiceItem(id, EngineRowName(id))).ToArray();
+
+    private string EngineRowName(int id)
     {
-        var jobs = catalog.Jobs.ToDictionary(job => job.Id, job => job.Name);
-        return effects.Where(effect => effect.PersonalEffectId is >= 0 and < 255)
-            .GroupBy(effect => effect.PersonalEffectId!.Value)
-            .OrderBy(group => group.Key)
-            .Select(group =>
-            {
-                var names = group.SelectMany(effect => effect.JobSlots)
-                    .Where(slot => slot.JobId != 255)
-                    .SelectMany(slot => slot.AffectedJobIds.Count > 0 ? slot.AffectedJobIds : [slot.JobId])
-                    .Distinct().Order()
-                    .Select(id => jobs.TryGetValue(id, out var name) ? name : $"兵种 {id}")
-                    .Where(name => !string.IsNullOrWhiteSpace(name))
-                    .Distinct(StringComparer.Ordinal).ToArray();
-                return new EngineEffectChoiceItem(group.Key, names.Length > 0 ? string.Join("/", names) : "未分配");
-            }).ToArray();
+        var name = _engineDetail.DraftName(id) ?? _engineRows.FirstOrDefault(row => row.EffectId == id)?.Name;
+        return string.IsNullOrWhiteSpace(name) ? $"未命名特效 {id}" : name;
     }
 
     private void ShowEngineAssignmentView()
@@ -236,7 +212,6 @@ public sealed partial class MainForm
         {
             EnsureEngineAssignmentCatalog();
             PopulateAssignmentEntityList();
-            BindSelectedEngineAssignment();
         }
         catch (Exception ex)
         {
@@ -284,19 +259,19 @@ public sealed partial class MainForm
         _quickLookup.SetOptions(isPerson ? catalog.Persons.Select(person => new IdNameOption(person.Id, person.Name))
             : isJob ? catalog.Jobs.Select(job => new IdNameOption(job.Id, job.Name))
             : selectorView ? catalog.Selectors.Where(selector => _engineShowEmptySelectors.Checked || selector.HasActiveItems)
-                .Select(selector => new IdNameOption(selector.Selector, selector.Display))
+                .Select(selector => new IdNameOption(selector.Selector, selector.Name))
             : catalog.Items.Select(item => new IdNameOption(item.Id, item.Name)));
         if (_entityList.SelectedItem is EngineSelectorChoice selectedSelector)
         {
             _engineSelectedSelector = selectedSelector.Selector;
-            _quickLookup.SetBoundValue(selectedSelector.Selector.ToString(CultureInfo.InvariantCulture));
+            SetEngineLookup(selectedSelector.Selector);
         }
         else if (_entityList.SelectedItem is EngineAssignmentEntityChoice selected)
         {
             if (isPerson) _engineSelectedPerson = selected.Id;
             else if (isJob) _engineSelectedJob = selected.Id;
             else _engineSelectedItem = selected.Id;
-            _quickLookup.SetBoundValue(selected.Id.ToString(CultureInfo.InvariantCulture));
+            SetEngineLookup(selected.Id);
         }
         BindSelectedEngineAssignment();
     }
@@ -347,9 +322,9 @@ public sealed partial class MainForm
         var pool = effects.Where(effect => (isPerson ? effect.PersonPoolVisible : isJob ? effect.JobPoolVisible : effect.ItemPoolVisible) &&
                 !assignedKeys.Contains(effect.Key))
             .Select(effect => AssignmentRow(effect, isJob, isPerson, item, job, null, null, true)).ToArray();
-        var shared = isPerson ? $"个人槽：{catalog.PersonLayoutEvidence}"
-            : isJob ? $"兵种匹配：{catalog.JobMatchMode}；{catalog.JobLayoutEvidence}"
-            : item == null ? string.Empty : $"当前装备特效号：{item.Selector}；共用：" +
+        var shared = isPerson ? $"个人特效 · * 后的数字表示空余人物槽数。{catalog.PersonLayoutEvidence}"
+            : isJob ? $"* 后的数字表示空余兵种槽数。{catalog.JobMatchMode}；{catalog.JobLayoutEvidence}"
+            : item == null ? string.Empty : $"当前宝物特效号：{item.Selector}；共用：" +
                 (item.NeedsSpecialType && !draft.SpecialItemIds.Contains(item.Id) ? "普通类型尚未启用装备特效；分配时转换为同类特殊装备" :
                     item.Selector == 255 || item.SelectorFileOffset < 0 ? "未分配有效特效号" :
                     string.Join("、", catalog.Items.Where(other => other.SelectorFileOffset >= 0 &&
@@ -387,17 +362,20 @@ public sealed partial class MainForm
         var assignedRows = assigned.Select(effect => AssignmentRow(effect, false, false, owner, null, null, null, false,
             BindingTypeText(effect), SelectorText(effect))).ToArray();
         if (owners.Count > 1)
-            assignedRows = assignedRows.Select(row => row with { Value = "见宝物表" }).ToArray();
+            assignedRows = assignedRows.Select(row => row with { Value = "见关联宝物" }).ToArray();
         var poolRows = pool.Select(effect => AssignmentRow(effect, false, false, owner, null, null, null, true,
             BindingTypeText(effect), SelectorText(effect)) with { Value = "—" }).ToArray();
-        var name = catalog.ItemEffectNames.GetValueOrDefault(value, "未命名");
-        var shared = $"宝物特效号 0x{value:X2}：{name}｜{owners.Count} 件宝物";
+        var name = SelectorName(catalog, value);
+        var shared = $"宝物特效号 {value}";
         if (owners.Count == 0 && assignedRows.Length > 0)
-            shared += "｜预分配（无宝物，尚未生效）";
+            shared += " · 尚无宝物";
+        var canRename = value is >= 0x1A and < 0xFF && catalog.ItemEffectSlotIds.Contains(value) &&
+            (value < 0x80 || _engineAssignmentReport?.EngineVersion == "6.6");
+        if (!canRename) shared += " · 名称只读";
         _engineSelectorAssignments.BindEntity($"宝物特效 · 0x{value:X2}：{name}", shared, ownerRows, assignedRows, poolRows,
-            value != 255, value is >= 0x1A and < 0xFF, HasEngineAssignmentChanges, catalog.ItemEffectNames,
+            value != 255, canRename, HasEngineAssignmentChanges, catalog.ItemEffectNames,
             ItemEffectSuffixService.IsWritable(_engineAssignmentReport?.EngineVersion ?? _workspace.ActiveProfile.Profile.Version));
-        SetStatus($"selector 0x{value:X2}：拥有 {owners.Count} 件宝物；已绑定 {assignedRows.Length} 个效果；可分配 {poolRows.Length} 个效果。");
+        SetStatus($"宝物特效号 0x{value:X2} · {owners.Count} 件宝物 · 已绑定 {assignedRows.Length} 项 · 可分配 {poolRows.Count(row => row.Selectable)} 项");
     }
 
     private static EngineAssignmentDisplayRow SelectorOwnerRow(EngineEffectItemEntity item)
@@ -405,10 +383,10 @@ public sealed partial class MainForm
         var details = new StringBuilder()
             .AppendLine($"宝物：{item.Display}")
             .AppendLine($"类型：{item.Category}" + (item.NeedsSpecialType ? "（普通装备；分配时会转为特殊类型）" : string.Empty))
-            .AppendLine($"selector：0x{item.Selector:X2}")
+            .AppendLine( $"宝物特效号：0x{item.Selector:X2}")
             .AppendLine($"特效值来源：{item.ValueSource}");
         if (item.SharedItemIds.Count > 0)
-            details.AppendLine("同 selector 宝物：" + string.Join("、", item.SharedItemIds));
+            details.AppendLine("共用特效号的宝物：" + string.Join("、", item.SharedItemIds));
         return new EngineAssignmentDisplayRow(
             "item:" + item.Id, "item:" + item.Id, item.Id.ToString(CultureInfo.InvariantCulture), item.Name,
             item.Value?.ToString(CultureInfo.InvariantCulture) ?? "未确认",
@@ -431,6 +409,13 @@ public sealed partial class MainForm
         EngineEffectItemEntity? item, EngineEffectJobEntity? job, EngineEffectJobSlot? slot,
         EngineEffectPersonSlot? personSlot, bool pool, string? bindingType = null, string? selectorText = null)
     {
+        if (effect.PersonalEffectId is int rowId && effect.Key.StartsWith("effect:", StringComparison.Ordinal))
+        {
+            var original = _engineRows.FirstOrDefault(row => row.EffectId == rowId)?.Name;
+            var qualifier = !string.IsNullOrWhiteSpace(original) && effect.Name.StartsWith(original, StringComparison.Ordinal)
+                ? effect.Name[original.Length..] : string.Empty;
+            effect = effect with { Name = EngineRowName(rowId) + qualifier };
+        }
         var number = effect.PersonalEffectId?.ToString(CultureInfo.InvariantCulture) ?? (effect.Kind == EngineEffectAssignmentKind.NativeHp ? "原生HP" : effect.Kind == EngineEffectAssignmentKind.NativeMp ? "原生MP" : "—");
         var name = pool && (isJob || isPerson) ? (isJob ? effect.JobPoolDisplay : effect.PersonPoolDisplay) : effect.Name;
         if (!isJob && !isPerson && effect.Aliases.Count > 0)
@@ -440,7 +425,7 @@ public sealed partial class MainForm
             canSelect = false;
         var readOnlyReason = isPerson ? effect.PersonReadOnlyReason : isJob ? effect.JobReadOnlyReason : effect.ItemReadOnlyReason;
         if (!isJob && !isPerson && effect.Kind is EngineEffectAssignmentKind.NativeHp or EngineEffectAssignmentKind.NativeMp)
-            readOnlyReason = "原生能力，使用专用适配器，不进入普通 selector 分配。";
+            readOnlyReason = "原生能力，使用专用适配器，不进入普通宝物特效号分配。";
         if (isJob && !canSelect)
             readOnlyReason = effect.Kind is EngineEffectAssignmentKind.NativeHp or EngineEffectAssignmentKind.NativeMp
                 ? "此原生能力不使用兵种分配槽。"
@@ -469,7 +454,7 @@ public sealed partial class MainForm
         if (effect.SharedJobValue) details.AppendLine("本行人物/兵种共用N；受影响人物ID：" + string.Join("、", effect.SharedPersonIds));
         if (item != null) details.AppendLine($"宝物：{item.Display}；{item.ValueSource}；共用特效号 {item.Selector}");
         if (effect.Conditions.Length > 0) details.AppendLine("生效条件：" + effect.Conditions);
-        if (effect.ItemSelectors.Count > 0) details.AppendLine("装备匹配号：" + string.Join("、", effect.ItemSelectors));
+        if (effect.ItemSelectors.Count > 0) details.AppendLine("宝物特效号：" + string.Join("、", effect.ItemSelectors));
         foreach (var point in effect.BindingPoints)
             details.AppendLine($"消费者：0x{point.CallAddress:X8}；入口 0x{point.EntryTarget:X8}；模式 {point.ValueMode}；叠加 {point.StackingMode}；{point.Pattern}");
         foreach (var binding in effect.JobSlots)
@@ -520,7 +505,7 @@ public sealed partial class MainForm
         if (EngineSubpage == EnginePage.Persons) _engineSelectedPerson = id;
         else if (EngineSubpage == EnginePage.Jobs) _engineSelectedJob = id;
         else _engineSelectedItem = id;
-        _quickLookup.SetBoundValue(id.ToString(CultureInfo.InvariantCulture));
+        SetEngineLookup(id);
         BindSelectedEngineAssignment();
     }
 
@@ -534,7 +519,7 @@ public sealed partial class MainForm
         try { _entityList.SelectedIndex = index; }
         finally { _suppressEngineSelection = false; }
         _engineSelectedSelector = selector;
-        _quickLookup.SetBoundValue(selector.ToString(CultureInfo.InvariantCulture));
+        SetEngineLookup(selector);
         BindSelectedEngineAssignment();
     }
 
@@ -549,7 +534,7 @@ public sealed partial class MainForm
                     ? _engineAssignmentService.StageItemBind(draft, row.Key, selectedItemId)
                     : EngineEffectAssignmentStageResult.Failed("请先在拥有宝物表中选中一件宝物，再分配静态效果。")
                 : row.BindingType is "原生HP" or "原生MP"
-                    ? EngineEffectAssignmentStageResult.Failed("原生能力使用专用适配器，不进入普通 selector 分配。")
+                    ? EngineEffectAssignmentStageResult.Failed("原生能力使用专用适配器，不进入普通宝物特效号分配。")
                     : _engineAssignmentService.StageSelectorBind(draft, row.Key, selector);
         if (!result.Success) MessageBox.Show(this, result.Message, "特效分配", MessageBoxButtons.OK, MessageBoxIcon.Information);
         RefreshEngineAssignmentAfterStage();
@@ -567,7 +552,10 @@ public sealed partial class MainForm
 
     private void StageSelectorAssignmentValue(EngineAssignmentDisplayRow row)
     {
-        if (_engineAssignmentDraft is not { } draft || _engineSelectedItem is not { } itemId) return;
+        if (_engineAssignmentDraft is not { } draft ||
+            !int.TryParse(row.Number, NumberStyles.Integer, CultureInfo.InvariantCulture, out var itemId) ||
+            row.Key != $"item:{itemId}") return;
+        _engineSelectedItem = itemId;
         var value = RequestEngineAssignmentValue(row.Name, row.NumericValue);
         if (value is not { } entered) return;
         var result = _engineAssignmentService.StageItemValue(draft, itemId, entered);
@@ -579,21 +567,19 @@ public sealed partial class MainForm
 
     private void StageSelectorItemSelector(EngineAssignmentDisplayRow row)
     {
-        if (_engineAssignmentDraft is not { } draft || _engineSelectedItem is not { } itemId) return;
+        if (_engineAssignmentDraft is not { } draft ||
+            !int.TryParse(row.Number, NumberStyles.Integer, CultureInfo.InvariantCulture, out var itemId) ||
+            row.Key != $"item:{itemId}") return;
+        _engineSelectedItem = itemId;
         var item = draft.Catalog.Items.FirstOrDefault(candidate => candidate.Id == itemId);
         if (item == null) return;
-        var text = PromptText($"修改 {item.Name} 的 selector（0..254）", item.Selector.ToString(CultureInfo.InvariantCulture));
-        if (text == null) return;
-        var parsed = text.StartsWith("0x", StringComparison.OrdinalIgnoreCase)
-            ? int.TryParse(text[2..], NumberStyles.HexNumber, CultureInfo.InvariantCulture, out var hexValue) ? hexValue : -1
-            : int.TryParse(text, NumberStyles.Integer, CultureInfo.InvariantCulture, out var value) ? value : -1;
-        if (parsed is < 0 or > 254)
-        {
-            MessageBox.Show(this, "selector 必须是 0..254（可输入 0xNN 或十进制）。", "修改 selector", MessageBoxButtons.OK, MessageBoxIcon.Information);
-            return;
-        }
+        item = _engineAssignmentService.EffectiveItem(draft, item);
+        using var picker = new EngineItemSelectorDialog(item.Display, item.Selector,
+            id => SelectorName(draft.Catalog, id));
+        if (picker.ShowDialog(this) != DialogResult.OK || picker.SelectedId == item.Selector) return;
+        var parsed = picker.SelectedId;
         var result = _engineAssignmentService.StageItemSelector(draft, itemId, parsed);
-        if (!result.Success) MessageBox.Show(this, result.Message, "修改 selector", MessageBoxButtons.OK, MessageBoxIcon.Information);
+        if (!result.Success) MessageBox.Show(this, result.Message, "修改宝物特效号", MessageBoxButtons.OK, MessageBoxIcon.Information);
         RefreshEngineAssignmentAfterStage();
         RefreshDirtyState();
         SetStatus(result.Message, !result.Success);
@@ -603,12 +589,12 @@ public sealed partial class MainForm
     {
         if (_engineSelectedSelector is not { } selector || selector is < 0x1A or >= 0xFF)
         {
-            MessageBox.Show(this, "当前 selector 没有可编辑的物品特效名称槽。", "修改名称", MessageBoxButtons.OK, MessageBoxIcon.Information);
+            MessageBox.Show(this, "当前宝物特效号没有可编辑的物品特效名称槽。", "修改名称", MessageBoxButtons.OK, MessageBoxIcon.Information);
             return;
         }
-        if (HasEngineAssignmentChanges)
+        if (HasAnyEngineChanges)
         {
-            MessageBox.Show(this, "请先保存或撤销分配草稿，再修改 selector 名称。", "修改名称", MessageBoxButtons.OK, MessageBoxIcon.Information);
+            MessageBox.Show(this, "请先保存或撤销引擎草稿，再修改宝物特效号名称。", "修改名称", MessageBoxButtons.OK, MessageBoxIcon.Information);
             return;
         }
         var current = _engineAssignmentCatalog?.ItemEffectNames.GetValueOrDefault(selector, string.Empty) ?? string.Empty;
@@ -632,13 +618,13 @@ public sealed partial class MainForm
     {
         if (_engineSelectedSelector is not { } selector || selector is < 0x1A or >= 0xFF)
         {
-            MessageBox.Show(this, "当前 selector 没有可编辑的宝物后缀类型槽。", "修改后缀",
+            MessageBox.Show(this, "当前宝物特效号没有可编辑的宝物后缀类型槽。", "修改后缀",
                 MessageBoxButtons.OK, MessageBoxIcon.Information);
             return;
         }
-        if (HasEngineAssignmentChanges)
+        if (HasAnyEngineChanges)
         {
-            MessageBox.Show(this, "请先保存或撤销分配草稿，再修改 selector 后缀。", "修改后缀",
+            MessageBox.Show(this, "请先保存或撤销引擎草稿，再修改宝物特效号后缀。", "修改后缀",
                 MessageBoxButtons.OK, MessageBoxIcon.Information);
             return;
         }

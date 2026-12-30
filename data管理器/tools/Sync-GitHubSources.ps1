@@ -4,6 +4,9 @@ param(
     [Parameter(Mandatory)][string]$Destination
 )
 $ErrorActionPreference = 'Stop'
+# Git emits UTF-8 paths; Windows PowerShell 5.1 otherwise decodes them with the
+# console codepage, which can turn Chinese names into invalid-path mojibake.
+[Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)
 $RepositoryRoot = [IO.Path]::GetFullPath($RepositoryRoot)
 $Destination = [IO.Path]::GetFullPath($Destination)
 if ($RepositoryRoot -eq $Destination) { throw '源码与GitHub检出必须分开。' }

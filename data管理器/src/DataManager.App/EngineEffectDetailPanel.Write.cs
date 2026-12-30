@@ -117,7 +117,7 @@ public sealed partial class EngineEffectDetailPanel
             if (edit.StackingMode == 3)
                 warnings.Add($"调用点 0x{edit.CallAddress:X8} 的叠加方式改为 3（待测试）。");
             if (edit.ItemEffectId is >= 0x80)
-                warnings.Add($"调用点 0x{edit.CallAddress:X8} 的装备特效号改为 0x{edit.ItemEffectId:X2}（未验证）。");
+                warnings.Add($"调用点 0x{edit.CallAddress:X8} 的宝物特效号改为 0x{edit.ItemEffectId:X2}（未验证）。");
             if (edit.PersonalEffectId is { } personal && personal != site.PersonalEffectId)
                 warnings.Add($"调用点 0x{edit.CallAddress:X8} 的兵种特效号改为 {personal}；写入后调用点会移动到该名称行。");
             if (edit.EntryTarget is { } target && target != site.EntryTarget)

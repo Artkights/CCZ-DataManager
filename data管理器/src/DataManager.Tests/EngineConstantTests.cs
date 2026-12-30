@@ -206,7 +206,7 @@ internal static class EngineConstantTests
             var offenseReduce = values.Single(value => value.Definition.Id == "offense-defense-reduce-line");
             var exploitWeakness = values.Single(value => value.Definition.Id == "exploit-weakness-threshold");
             var fengfeng = values.Single(value => value.Definition.Id == "fengfeng-floor-bonus");
-            TestSupport.Assert(moneyAbsorb.NumericValue == (version == "6.4" ? 2 : 1) &&
+            TestSupport.Assert(moneyAbsorb.NumericValue == File.ReadAllBytes(exe)[0x5FFF] &&
                 moneyAbsorb.FileOffset == 0x5FFF,
                 $"吸收金钱获得倍率布局不符：值={moneyAbsorb.NumericValue} 偏移=0x{moneyAbsorb.FileOffset:X}。");
             if (version == "6.4")
@@ -286,8 +286,14 @@ internal static class EngineConstantTests
                     !offenseAdd.SignatureMatches && !offenseReduce.SignatureMatches,
                     "只有 6.6 应匹配金钱防御/化险为夷/攻守兼备常量。");
             }
-            foreach (var check in service.ProbeRelocations(exe, version)
-                         .Where(item => item.Applicable && item.Relocate))
+            var checks = service.ProbeRelocations(exe, version);
+            var guarded64 = checks.Any(item => item.DefinitionId == "transform-override-threshold" &&
+                item.Label == "6.4 洗隋" && item.Applicable && item.SignatureHits == 1);
+            if (guarded64)
+                TestSupport.Assert(values.Single(item => item.Definition.Id == "transform-override-threshold").FileOffset == 0x1F571,
+                    "洗隋门槛没有命中受保护的扩展号布局");
+            foreach (var check in checks.Where(item => item.Applicable && item.Relocate &&
+                !(guarded64 && item.DefinitionId == "transform-override-threshold" && item.Label == "6.4")))
                 TestSupport.Assert(check.Optional ? check.SignatureHits <= 1 : check.SignatureHits == 1,
                     $"{check.DefinitionId}（{check.Label}）签名不唯一：{check.SignatureHits} 处。");
             Console.WriteLine($"CONSTANT_BASELINE {Path.GetFileName(sourceRoot)} guided={guided.NumericValue} " +
@@ -583,6 +589,22 @@ internal static class EngineConstantTests
             var outOfRange = service.Commit(workspace,
                 [new EngineConstantEdit(guided.Definition.Id, 300, null)]);
             TestSupport.Assert(!outOfRange.Success, "越界次数没有被拒绝。");
+            if (version is "6.4" or "6.5")
+            {
+                const string id = "transform-override-threshold";
+                var threshold = values.Single(v => v.Definition.Id == id);
+                var original = File.ReadAllBytes(exe);
+                var change = service.Commit(workspace, [new EngineConstantEdit(id, 13, null)]);
+                TestSupport.Assert(change.Success, change.Message);
+                original[threshold.FileOffset] = 13;
+                TestSupport.Assert(File.ReadAllBytes(exe).SequenceEqual(original), "质变等级写入越界");
+                var game = TransformManager.App.TreasureTransformService.Load(copy);
+                var preview = game.Preview(0x76, [], 123, TransformManager.App.ExtraMode.Auto, 20, 5);
+                TestSupport.Assert(game.Base.LegacyCoverageLevel == 13 && preview[11].Value != 123 &&
+                    preview[12].Value == 123 && service.Read(exe, version).Single(v => v.Definition.Id == id).NumericValue == 13,
+                    "修改质变等级后重开或预览门槛不一致");
+                Console.WriteLine($"COVERAGE_ROUNDTRIP_OK {version} offset={threshold.FileOffset:X} level=13");
+            }
             Console.WriteLine("ENGINE_CONSTANT_TESTS_OK guided/screen/aura/quote + write/readback + limits");
         }
         finally

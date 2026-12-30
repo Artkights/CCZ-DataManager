@@ -30,6 +30,7 @@ public sealed class GameBase
     public uint TransformEntryVa { get; private set; }
     public uint KeyReadVa { get; private set; }
     public uint CoverageTableVa { get; private set; }
+    public int LegacyCoverageLevel { get; private set; }
     public int CoverageFirst { get; } = 0x1A;
     public int CoverageLast { get; private set; }
     public uint? ExtraTableVa { get; private set; }
@@ -113,13 +114,24 @@ public sealed class GameBase
         {
             CoverageTableVa = 0x0046236F;
             CoverageLast = 0x7E;
+            // Read the editable threshold from a verified comparison, including
+            // the four-byte extended-ID guard in 洗隋. Its value is not a version tag.
+            bool guarded = Exe.Match(0x42016B, 0x3C,0x80,0x73,0x15,0x80,0xFA) &&
+                Exe.Match(0x420172, 0x72,0x10,0x90,0x90,0x90,0x83,0xE8,0x1A,0x8A,0x80,0x6F,0x23,0x46,0);
+            bool standard = Exe.Match(0x42016B, 0x80,0xFA) &&
+                Exe.Match(0x42016E, 0x72,0x14,0x90,0x90,0x90,0x90,0x90,0x90,0x90,0x83,0xE8,0x1A,0x8A,0x80,0x6F,0x23,0x46,0);
             bool has65Gates = ContainsSequence(window, 0x80, 0xFA, 0x07) &&
                               ContainsSequence(window, 0x80, 0xFA, 0x0A);
             bool has64Gates = ContainsSequence(window, 0x80, 0xFA, 0x12) &&
                               ContainsSequence(window, 0x80, 0xFA, 0x0C);
-            Version = has65Gates ? EngineVersion.V65
-                : has64Gates ? EngineVersion.V64
-                : EngineVersion.Unknown;
+            bool fixed64 = ContainsSequence(window, 0x80, 0xFA, 0x12, 0x72, 0x43, 0x3C);
+            bool fixed65 = ContainsSequence(window, 0x80, 0xFA, 0x07, 0x72, 0x43, 0x3C);
+            Version = guarded ? EngineVersion.V64
+                : standard && fixed65 && !fixed64 ? EngineVersion.V65
+                : standard && fixed64 && !fixed65 ? EngineVersion.V64
+                : has65Gates ? EngineVersion.V65 : has64Gates ? EngineVersion.V64 : EngineVersion.Unknown;
+            LegacyCoverageLevel = guarded ? Exe.ReadByte(0x420171) : standard ? Exe.ReadByte(0x42016D)
+                : Version == EngineVersion.V64 ? 12 : 10;
         }
 
         if (Version == EngineVersion.Unknown)
@@ -355,8 +367,8 @@ public sealed class GameBase
     {
         int[] expected = Version switch
         {
-            EngineVersion.V65 => [7, 10],
-            EngineVersion.V64 => [12, 18],
+            EngineVersion.V65 => [7, LegacyCoverageLevel],
+            EngineVersion.V64 => [LegacyCoverageLevel, 18],
             EngineVersion.V66 => [Scale66, Coverage66],
             _ => []
         };

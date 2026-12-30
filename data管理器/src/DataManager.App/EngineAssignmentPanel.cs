@@ -14,10 +14,11 @@ public sealed class EngineAssignmentPanel : UserControl
     private readonly DataGridView _assigned = CreateGrid();
     private readonly DataGridView _pool = CreateGrid();
     private readonly TextBox _details = new() { Dock = DockStyle.Fill, Multiline = true, ReadOnly = true, ScrollBars = ScrollBars.Vertical, BackColor = Color.FromArgb(248, 250, 252) };
-    private readonly Button _remove = new() { Text = "移回特效池", AutoSize = true };
+    private readonly Button _add = new() { Text = "分配特效", AutoSize = true, Enabled = false };
+    private readonly Button _remove = new() { Text = "解除分配", AutoSize = true };
     private readonly Button _value = new() { Text = "修改数值", AutoSize = true };
-    private readonly Button _write = new() { Text = "预览并写入全部草稿", AutoSize = true };
-    private readonly Button _discard = new() { Text = "撤销分配草稿", AutoSize = true };
+    private readonly Button _write = new() { Text = "预览并写入", AutoSize = true };
+    private readonly Button _discard = new() { Text = "放弃分配草稿", AutoSize = true };
     private readonly ToolTip _tips = new() { AutoPopDelay = 30000 };
     private IReadOnlyList<EngineAssignmentDisplayRow> _poolRows = [];
     private bool _binding;
@@ -39,28 +40,41 @@ public sealed class EngineAssignmentPanel : UserControl
         IsPerson = isPerson;
         Dock = DockStyle.Fill;
         Padding = new Padding(2, 4, 2, 0);
-        var commands = new FlowLayoutPanel { Dock = DockStyle.Top, Height = 36, WrapContents = false, AutoScroll = true };
-        commands.Controls.AddRange([_remove, _value, _write, _discard]);
-        var poolHeader = new FlowLayoutPanel { Dock = DockStyle.Top, Height = 34, WrapContents = false, AutoScroll = true };
-        poolHeader.Controls.AddRange([new Label { Text = "特效池", AutoSize = true, Margin = new Padding(0, 6, 8, 0) }, _filter, _onlyAvailable, _summary]);
-        var allocatedBox = new Panel { Dock = DockStyle.Fill, Padding = new Padding(0, 2, 0, 2) };
-        allocatedBox.Controls.Add(_assigned);
-        allocatedBox.Controls.Add(new Label { Text = "已分配特效（选中查看来源、继承和影响）", Dock = DockStyle.Top, Height = 24 });
-        var poolBox = new Panel { Dock = DockStyle.Fill, Padding = new Padding(0, 2, 0, 2) };
-        poolBox.Controls.Add(_pool);
-        poolBox.Controls.Add(poolHeader);
+        var commands = EngineLayout.Bar(_title, _write, _discard);
+        _shared.Height = Font.Height + 7;
+        _shared.ForeColor = Color.DimGray;
+        var allocatedBox = EngineLayout.Section(_assigned, EngineLayout.Bar(
+            new Label { Text = "已分配特效" }, _value, _remove));
+        var poolBox = EngineLayout.Section(_pool, EngineLayout.Bar(
+            _filter, _onlyAvailable, _summary, _add));
         var body = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 3, Margin = Padding.Empty };
         body.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
-        body.RowStyles.Add(new RowStyle(SizeType.Percent, 38));
         body.RowStyles.Add(new RowStyle(SizeType.Percent, 42));
-        body.RowStyles.Add(new RowStyle(SizeType.Percent, 20));
+        body.RowStyles.Add(new RowStyle(SizeType.Percent, 58));
+        body.RowStyles.Add(new RowStyle(SizeType.Absolute, Math.Max(54, Font.Height * 2 + 12)));
         body.Controls.Add(allocatedBox, 0, 0);
         body.Controls.Add(poolBox, 0, 1);
         body.Controls.Add(_details, 0, 2);
         Controls.Add(body);
-        Controls.Add(commands);
         Controls.Add(_shared);
-        Controls.Add(_title);
+        Controls.Add(commands);
+        void FitTables()
+        {
+            var compact = ClientSize.Height < Math.Max(390, Font.Height * 17);
+            _shared.Visible = !compact;
+            var assignedPercent = compact ? 47 : 42;
+            if (body.RowStyles[0].Height == assignedPercent) return;
+            body.SuspendLayout();
+            body.RowStyles[0].Height = assignedPercent;
+            body.RowStyles[1].Height = 100 - assignedPercent;
+            body.ResumeLayout(true);
+        }
+        SizeChanged += (_, _) => FitTables();
+        FitTables();
+        _add.Click += (_, _) =>
+        {
+            if (Selected(_pool) is { Selectable: true } row) RequestPoolBind(row);
+        };
         _filter.TextChanged += (_, _) => PopulatePool();
         _onlyAvailable.CheckedChanged += (_, _) => PopulatePool();
         _assigned.SelectionChanged += (_, _) => SelectionChanged(_assigned);
@@ -74,7 +88,7 @@ public sealed class EngineAssignmentPanel : UserControl
         _value.Click += (_, _) => { if (Selected(_assigned) is { Selectable: true, CanEditValue: true } row) ValueRequested?.Invoke(this, new(row)); };
         _write.Click += (_, _) => CommitRequested?.Invoke(this, EventArgs.Empty);
         _discard.Click += (_, _) => DiscardRequested?.Invoke(this, EventArgs.Empty);
-        _tips.SetToolTip(_pool, "选中时查看占用并准备分配，双击才加入草稿；灰色条目仅供查看来源，不能分配。" + (isPerson ? "名称末尾 *n 表示空余人物槽；只有 *0 显示红色。满槽选中时先选替换槽。" : isJob ? "名称末尾 *2/*1/*0 表示空余兵种槽；只有 *0 显示红色。满槽选中时先选替换槽。" : string.Empty));
+        _tips.SetToolTip(_pool, "选中时查看占用并准备分配，双击或点分配特效加入草稿；灰色条目仅供查看来源，不能分配。" + (isPerson ? "名称末尾 *n 表示空余人物槽；只有 *0 显示红色。满槽选中时先选替换槽。" : isJob ? "名称末尾 *2/*1/*0 表示空余兵种槽；只有 *0 显示红色。满槽选中时先选替换槽。" : string.Empty));
         _tips.SetToolTip(_value, isPerson ? "修改选中人物槽的特效值；6.4/6.5 本行人物/兵种共用N，改一处会同步整行。" : isJob ? "修改选中兵种槽的特效值。" : "宝物数值由物品共用参数决定，详见下方来源说明。");
         _value.Visible = true;
     }
@@ -90,6 +104,7 @@ public sealed class EngineAssignmentPanel : UserControl
             _title.Text = title + (hasPending ? "  * 草稿" : string.Empty);
             _shared.Text = shared;
             _tips.SetToolTip(_shared, shared);
+            _tips.SetToolTip(_title, shared);
             FillRows(_assigned, assigned, assignedKey);
             _poolRows = pool;
             PopulatePool();
@@ -99,7 +114,7 @@ public sealed class EngineAssignmentPanel : UserControl
         finally { _binding = false; }
         SelectionChanged(_assigned);
         if (Selected(_assigned) == null && Selected(_pool) == null)
-            _details.Text = "选中特效查看来源、条件和影响范围。特效池中选中条目只准备分配；双击才加入草稿。";
+            _details.Text = "选中特效查看来源、条件和影响范围。特效池中选中条目只准备分配；双击或点分配特效加入草稿。";
     }
 
     public void ShowEmpty(string message)
@@ -118,7 +133,8 @@ public sealed class EngineAssignmentPanel : UserControl
         _binding = true;
         try { FillRows(_pool, rows, selected, selectFirst: false); }
         finally { _binding = binding; }
-        _summary.Text = $"{rows.Length} 项；双击分配";
+        _summary.Text = $"特效池 · {rows.Length} 项";
+        _add.Enabled = Selected(_pool) is { Selectable: true };
     }
 
     private void SelectionChanged(DataGridView grid)
@@ -146,6 +162,7 @@ public sealed class EngineAssignmentPanel : UserControl
                 });
             }
         }
+        _add.Enabled = Selected(_pool) is { Selectable: true };
         var assigned = Selected(_assigned);
         _remove.Enabled = assigned is { Selectable: true };
         _value.Enabled = assigned is { Selectable: true, CanEditValue: true };
@@ -174,6 +191,7 @@ public sealed class EngineAssignmentPanel : UserControl
         try { grid.ClearSelection(); grid.CurrentCell = null; }
         finally { _binding = binding; }
         _selectionRevision++;
+        if (ReferenceEquals(grid, _pool)) _add.Enabled = false;
     }
 
     private static EngineAssignmentDisplayRow? Selected(DataGridView grid)

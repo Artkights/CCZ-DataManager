@@ -46,9 +46,9 @@ public sealed class EngineConstantPanel : UserControl
 
         var body = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 3, Margin = Padding.Empty };
         body.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
-        body.RowStyles.Add(new RowStyle(SizeType.Absolute, 62));
+        body.RowStyles.Add(new RowStyle(SizeType.Absolute, Math.Max(86, Font.Height * 4)));
         body.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
-        body.RowStyles.Add(new RowStyle(SizeType.Absolute, 96));
+        body.RowStyles.Add(new RowStyle(SizeType.Absolute, Math.Max(106, Font.Height * 5)));
         var header = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 2, Margin = Padding.Empty };
         header.RowStyles.Add(new RowStyle(SizeType.Absolute, 30));
         header.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
@@ -173,6 +173,9 @@ public sealed class EngineConstantPanel : UserControl
                     ? (pending.NumericValue?.ToString() ?? pending.TextValue ?? "") + "（草稿）" : Display(value);
                 var index = _grid.Rows.Add(d.Module, d.DisplayName, display, d.LocationText, d.Description, value.Nature);
                 _grid.Rows[index].Tag = value;
+                _grid.Rows[index].Cells[1].ToolTipText = d.DisplayName;
+                _grid.Rows[index].Cells[3].ToolTipText = d.LocationText;
+                _grid.Rows[index].Cells[4].ToolTipText = d.Description;
                 if (!value.SignatureMatches) _grid.Rows[index].DefaultCellStyle.ForeColor = Color.Gray;
             }
             foreach (var dedicated in DedicatedConstants)
@@ -215,8 +218,9 @@ public sealed class EngineConstantPanel : UserControl
                      ("位置", 25f, 170), ("说明", 30f, 200), ("性质", 12f, 140) })
             _grid.Columns.Add(new DataGridViewTextBoxColumn { HeaderText = column.Item1, FillWeight = column.Item2,
                 MinimumWidth = column.Item3, SortMode = DataGridViewColumnSortMode.NotSortable });
-        _grid.Columns[4].DefaultCellStyle.WrapMode = DataGridViewTriState.True;
-        _grid.Columns[3].DefaultCellStyle.WrapMode = DataGridViewTriState.True;
+        _grid.Columns[3].DisplayIndex = 5;
+        _grid.Columns[4].DefaultCellStyle.WrapMode = DataGridViewTriState.False;
+        _grid.Columns[3].DefaultCellStyle.WrapMode = DataGridViewTriState.False;
         _grid.Columns[5].DefaultCellStyle.WrapMode = DataGridViewTriState.False;
         _grid.AutoSizeRowsMode = DataGridViewAutoSizeRowsMode.DisplayedCellsExceptHeaders;
         SelectionAppearance.Configure(_grid);
@@ -225,8 +229,8 @@ public sealed class EngineConstantPanel : UserControl
     private Control BuildEditor()
     {
         var host = new Panel { Dock = DockStyle.Fill, Padding = new Padding(8, 4, 8, 6) };
-        var commands = new FlowLayoutPanel { Dock = DockStyle.Bottom, Height = 34, WrapContents = false };
-        commands.AutoScroll = true;
+        var commands = new FlowLayoutPanel { Dock = DockStyle.Bottom, AutoSize = true, WrapContents = true };
+        commands.AutoSizeMode = AutoSizeMode.GrowAndShrink;
         commands.Controls.AddRange([_editorTitle, _number, _text, _write, _openDedicated, _refresh]);
         _editorTitle.Margin = new Padding(0, 8, 10, 0);
         _number.Margin = new Padding(0, 5, 8, 0);

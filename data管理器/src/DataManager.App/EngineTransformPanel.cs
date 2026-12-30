@@ -26,10 +26,15 @@ public sealed class EngineTransformPanel : UserControl
         _preview.ReadOnly = true;
         _preview.Columns.Add(new DataGridViewTextBoxColumn { Name = "Level", HeaderText = "等级", FillWeight = 40 });
         _preview.Columns.Add(new DataGridViewTextBoxColumn { Name = "Value", HeaderText = "特效值", FillWeight = 60 });
-        var body = GrowthEditorLayout.WeightedRows(4, 4, 2);
+        var body = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 2 };
+        body.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50));
+        body.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50));
+        body.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+        body.RowStyles.Add(new RowStyle(SizeType.Absolute, Math.Max(104, Font.Height * 5)));
         body.Controls.Add(GrowthEditorLayout.Section("等级规则（灰色=原版默认）", _rules, _add, _delete), 0, 0);
-        body.Controls.Add(GrowthEditorLayout.Section("效果预览", _preview), 0, 1);
-        body.Controls.Add(GrowthEditorLayout.Section("引用装备（选择预览，同号共享规则）", _references), 0, 2);
+        body.Controls.Add(GrowthEditorLayout.Section("效果预览", _preview), 1, 0);
+        body.Controls.Add(GrowthEditorLayout.Section("引用装备（选择预览，同号共享规则）", _references), 0, 1);
+        body.SetColumnSpan(body.GetControlFromPosition(0, 1)!, 2);
         Controls.Add(body);
         _rules.CurrentCellDirtyStateChanged += (_, _) => { if (!_binding) { _dirty = true; PendingChangesChanged?.Invoke(this, EventArgs.Empty); } };
         _rules.CellEndEdit += (_, _) => { if (!_binding) Flush(); };

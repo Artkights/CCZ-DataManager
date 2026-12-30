@@ -326,7 +326,19 @@ public sealed partial class MainForm : Form
         _tableSelector.SelectedIndexChanged += (_, _) => { if (!_bindingModule) SelectTable(); };
         _hideEmpty.CheckedChanged += (_, _) => ChangeHideEmptyFilter();
         _engineOnlyWithCalls.CheckedChanged += (_, _) => EngineFilterChanged();
-        _engineDetail.PendingChangesChanged += (_, _) => RefreshDirtyState();
+        _engineDetail.PendingChangesChanged += (_, _) =>
+        {
+            RefreshDirtyState();
+            if (!IsEngineTab || EngineSubpage != EnginePage.Effects || _engineDetail.CurrentEffectId is not int id) return;
+            var name = EngineRowName(id);
+            if (_entityList.SelectedItem is EngineEffectChoice current && current.Id == id &&
+                (current.Name != name || current.Pending != _engineDetail.IsPending(id)))
+            {
+                PopulateEngineEntityList();
+                _quickLookup.SetOptions(_engineRows.Select(row => new IdNameOption(row.EffectId, EngineRowName(row.EffectId))));
+                SetEngineLookup(id);
+            }
+        };
         _engineDetail.WriteCompleted += (_, _) => EngineWriteCompleted();
         InitializeEngineAssignmentNavigation();
         _transformPanel.PendingChangesChanged += (_, _) => RefreshDirtyState();
@@ -703,6 +715,8 @@ public sealed partial class MainForm : Form
         _entityList.DrawMode = DrawMode.Normal;
         if (_navigationSplit != null)
         {
+            _tableSelector.Visible = key != "__engine";
+            _hideEmpty.Visible = key != "__engine";
             _navigationSplit.Panel1Collapsed = key == RangeTabKey || key == UpdateTabKey;
             _navigationSplit.IsSplitterFixed = key != "__engine";
             if (key != "__engine") _navigationSplit.SplitterDistance = 246;
@@ -993,7 +1007,7 @@ public sealed partial class MainForm : Form
             if (!ConfirmSwitchEngineEffect(choice.Id)) { RestoreEngineSelection(); return; }
             SelectEngineChoice(choice.Id);
             _engineDetail.BindEffect(choice.Id);
-            _quickLookup.SetBoundValue(choice.Id.ToString(CultureInfo.InvariantCulture));
+            SetEngineLookup(choice.Id);
             return;
         }
         if (_resourceModule && _entityList.SelectedItem is ResourceChoice category)

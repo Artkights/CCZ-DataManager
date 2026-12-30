@@ -14,9 +14,7 @@ public sealed partial class EngineEffectDetailPanel
     private readonly Button _writeButton = new() { Text = "写入引擎", AutoSize = true, Enabled = false };
     private readonly Button _revertButton = new() { Text = "放弃修改", AutoSize = true, Enabled = false };
     private readonly Panel _body = new() { Dock = DockStyle.Fill, Visible = false };
-    private readonly Panel _bodyViewport = new() { Dock = DockStyle.Fill, AutoScroll = true, BackColor = Color.White };
     private readonly TableLayoutPanel _bodyLayout = new();
-    private readonly RowStyle _textRow = new(SizeType.Absolute, 234);
     private readonly RowStyle _callRow = new(SizeType.Absolute, 140);
     private readonly Label _emptyLabel = new();
     private Label _callSectionLabel = new();
@@ -135,39 +133,43 @@ public sealed partial class EngineEffectDetailPanel
         _header.Controls.Add(buttons, 1, 0);
     }
 
+    internal TabControl EditorPages { get; } = new() { Dock = DockStyle.Fill };
+    private readonly TabPage _textPage = new("名称、说明与叠加方式") { AutoScroll = true, BackColor = Color.White };
+    private readonly TabPage _callsPage = new("调用参数与来源") { AutoScroll = true, BackColor = Color.White };
+
     private void BuildBody()
     {
-        _bodyLayout.Dock = DockStyle.None;
-        _bodyLayout.Location = Point.Empty;
+        EditorPages.TabPages.AddRange([_textPage, _callsPage]);
+        _textPage.Controls.Add(BuildTextSection());
+        _bodyLayout.Dock = DockStyle.Fill;
         _bodyLayout.ColumnCount = 1;
-        _bodyLayout.RowCount = 3;
+        _bodyLayout.RowCount = 2;
         _bodyLayout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
-        _bodyLayout.RowStyles.Add(_textRow);
         _bodyLayout.RowStyles.Add(_callRow);
         _bodyLayout.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
-        _bodyLayout.Padding = new Padding(8, 4, 8, 8);
-
-        _bodyViewport.Controls.Add(_bodyLayout);
-        _body.Controls.Add(_bodyViewport);
+        _bodyLayout.Controls.Add(BuildCallSection(), 0, 0);
+        _bodyLayout.Controls.Add(BuildCallsSection(), 0, 1);
+        _callsPage.Controls.Add(_bodyLayout);
+        _body.Controls.Add(EditorPages);
         _body.Controls.Add(_emptyLabel);
         _emptyLabel.BringToFront();
-        _bodyLayout.Controls.Add(BuildTextSection(), 0, 0);
-        _bodyLayout.Controls.Add(BuildCallSection(), 0, 1);
-        _bodyLayout.Controls.Add(BuildCallsSection(), 0, 2);
-        _bodyViewport.SizeChanged += (_, _) => LayoutBodyCanvas();
     }
+
+    internal ComboBox QuickStacking { get; } = new() { Dock = DockStyle.Fill, DropDownStyle = ComboBoxStyle.DropDownList, AccessibleName = "叠加方式" };
+    internal ComboBox StackingSite { get; } = new() { Dock = DockStyle.Fill, DropDownStyle = ComboBoxStyle.DropDownList, AccessibleName = "叠加方式对应的调用点" };
 
     private Control BuildTextSection()
     {
-        var section = CreateSection("文本", out var content, out _);
+        var section = CreateSection("特效设置", out var content, out _);
         _textGrid.Dock = DockStyle.Fill;
         _textGrid.ColumnCount = 2;
-        _textGrid.RowCount = 5;
+        _textGrid.RowCount = 6;
         _textGrid.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 64));
         _textGrid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         _textGrid.RowStyles.Add(new RowStyle(SizeType.Absolute, 44));
         _textGrid.RowStyles.Add(new RowStyle(SizeType.Absolute, 32));
         _textGrid.RowStyles.Add(new RowStyle(SizeType.Absolute, 32));
+        _textGrid.RowStyles.Add(new RowStyle(SizeType.Absolute, 36));
         _textGrid.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
         _textGrid.RowStyles.Add(new RowStyle(SizeType.Absolute, 52));
         _textGrid.Margin = Padding.Empty;
@@ -190,18 +192,29 @@ public sealed partial class EngineEffectDetailPanel
 
         _textGrid.Controls.Add(CreateFieldLabel("名称"), 0, 0);
         _textGrid.Controls.Add(_nameEditor, 1, 0);
-        _textGrid.Controls.Add(CreateFieldLabel("后缀"), 0, 1);
+        _textGrid.Controls.Add(CreateFieldLabel("数值后缀"), 0, 1);
         _textGrid.Controls.Add(_suffixCombo, 1, 1);
         _textGrid.Controls.Add(CreateFieldLabel("宝物后缀"), 0, 2);
         _textGrid.Controls.Add(_itemSuffixCombo, 1, 2);
-        _textGrid.Controls.Add(CreateFieldLabel("说明"), 0, 3);
-        _textGrid.Controls.Add(_descriptionEditor, 1, 3);
+        var stacking = new TableLayoutPanel { Dock = DockStyle.Fill, Margin = Padding.Empty, RowCount = 1, ColumnCount = 2 };
+        stacking.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 42));
+        stacking.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 58));
+        QuickStacking.Margin = new Padding(0, 1, 8, 1);
+        StackingSite.Margin = new Padding(0, 1, 0, 1);
+        stacking.Controls.Add(QuickStacking, 0, 0);
+        stacking.Controls.Add(StackingSite, 1, 0);
+        _callTips.SetToolTip(StackingSite, "仅修改所选调用点。不同调用点可以采用不同的叠加方式。");
+        _callTips.SetToolTip(QuickStacking, "0 个人与装备累加，1 只取一项，2 装备优先，3 特殊模式（待验证）。");
+        _textGrid.Controls.Add(CreateFieldLabel("叠加方式"), 0, 3);
+        _textGrid.Controls.Add(stacking, 1, 3);
+        _textGrid.Controls.Add(CreateFieldLabel("说明"), 0, 4);
+        _textGrid.Controls.Add(_descriptionEditor, 1, 4);
         _itemInfoLabel.Dock = DockStyle.Fill;
         _itemInfoLabel.TextAlign = HorizontalAlignment.Left;
         _itemInfoLabel.ForeColor = Color.DimGray;
         _itemInfoLabel.Margin = new Padding(0, 2, 0, 2);
-        _textGrid.Controls.Add(CreateFieldLabel("宝物特效"), 0, 4);
-        _textGrid.Controls.Add(_itemInfoLabel, 1, 4);
+        _textGrid.Controls.Add(CreateFieldLabel("宝物特效"), 0, 5);
+        _textGrid.Controls.Add(_itemInfoLabel, 1, 5);
         content.Controls.Add(_textGrid);
         return section;
     }
@@ -235,7 +248,7 @@ public sealed partial class EngineEffectDetailPanel
         _itemIdCombo.Margin = new Padding(0, 2, 8, 2);
         _personalIdCombo.Dock = DockStyle.Fill;
         _personalIdCombo.Margin = new Padding(0, 2, 0, 2);
-        _callTips.SetToolTip(_itemIdCombo, "宝物装备特效号（selector）；后缀是拥有该特效号的宝物名称，多个用 / 分隔。");
+        _callTips.SetToolTip(_itemIdCombo, "宝物特效号与宝物特效页共用名称。括号中为十六进制编号。");
         _callTips.SetToolTip(_personalIdCombo, "这是特效行号，人物槽和兵种槽共用；不是兵种ID。分配结果看宝物/兵种特效页。");
 
         _callGrid.Controls.Add(CreateFieldLabel("判定入口"), 0, 0);
@@ -246,7 +259,7 @@ public sealed partial class EngineEffectDetailPanel
         _callGrid.Controls.Add(_valueModeCombo, 1, 1);
         _callGrid.Controls.Add(CreateFieldLabel("叠加方式"), 2, 1);
         _callGrid.Controls.Add(_stackingCombo, 3, 1);
-        _callGrid.Controls.Add(CreateFieldLabel("装备特效号"), 0, 2);
+        _callGrid.Controls.Add(CreateFieldLabel("宝物特效号"), 0, 2);
         _callGrid.Controls.Add(_itemIdCombo, 1, 2);
         _callGrid.Controls.Add(CreateFieldLabel("兵种特效号"), 2, 2);
         _callGrid.Controls.Add(_personalIdCombo, 3, 2);
@@ -280,7 +293,7 @@ public sealed partial class EngineEffectDetailPanel
     private void BuildEffectCallsPage()
     {
         ConfigureCallGrid(_callsGrid, [("调用点", 14), ("函数入口", 12), ("桩类型", 10), ("判定入口", 10),
-            ("叠加方式", 9), ("效果值模式", 9), ("装备特效号", 9), ("兵种特效号", 11), ("状态", 9)]);
+            ("叠加方式", 9), ("效果值模式", 9), ("宝物特效号", 9), ("兵种特效号", 11), ("状态", 9)]);
         var host = new Panel { Dock = DockStyle.Fill };
         _callsEmpty.Dock = DockStyle.Fill;
         _callsEmpty.TextAlign = ContentAlignment.MiddleCenter;
@@ -532,37 +545,21 @@ public sealed partial class EngineEffectDetailPanel
         var titleHeight = Math.Max(22, fontHeight + 6);
         foreach (var label in Descendants(this).OfType<Label>().Where(label => Equals(label.Tag, "SectionTitle")))
             label.Height = titleHeight;
-        var nameRow = Math.Max(36, fontHeight + 20);
-        var suffixRow = Math.Max(30, fontHeight + 12);
-        var descriptionRow = Math.Max(56, fontHeight * 3 + 12);
-        var itemInfoRow = Math.Max(52, fontHeight * 2 + 6);
-        if (_textGrid.RowStyles.Count >= 2)
-        {
-            _textGrid.RowStyles[0].Height = nameRow;
-            _textGrid.RowStyles[1].Height = suffixRow;
-            if (_textGrid.RowStyles.Count >= 4) _textGrid.RowStyles[3].Height = itemInfoRow;
-        }
-        // Include the fixed "宝物特效" row; otherwise the description row was squeezed below
-        // two font heights on 1280x720 / 150% DPI displays.
-        _textRow.Height = titleHeight + 16 + nameRow + suffixRow + descriptionRow + itemInfoRow;
-        var callRowHeight = Math.Max(30, fontHeight + 12);
-        _callRow.Height = titleHeight + 16 + 3 * callRowHeight;
+        var line = Math.Max(36, fontHeight + 16);
+        var labelWidth = TextRenderer.MeasureText("效果值模式", Font).Width + 14;
+        _textGrid.ColumnStyles[0].Width = labelWidth;
+        _callGrid.ColumnStyles[0].Width = labelWidth;
+        _callGrid.ColumnStyles[2].Width = labelWidth;
+        _textGrid.RowStyles[0].Height = line + 8;
+        _textGrid.RowStyles[1].Height = line;
+        _textGrid.RowStyles[2].Height = _row?.ItemSuffixByte != null ? line : 0;
+        _textGrid.RowStyles[3].Height = line;
+        _textGrid.RowStyles[5].Height = fontHeight * 2 + 18;
+        _textPage.AutoScrollMinSize = new Size(0, titleHeight + 4 * line + fontHeight * 5 + 75);
+        _callRow.Height = titleHeight + 18 + 3 * line;
+        _callsPage.AutoScrollMinSize = new Size(0, (int)_callRow.Height + fontHeight * 6 + 36);
         _referenceSummary.Height = Math.Max(52, fontHeight * 3);
         _title.Height = Math.Max(24, fontHeight + 8);
-        LayoutBodyCanvas();
-    }
-
-    private void LayoutBodyCanvas()
-    {
-        var width = _bodyViewport.ClientSize.Width;
-        var height = _bodyViewport.ClientSize.Height;
-        if (width <= 0 || height <= 0) return;
-        var minimumGrid = Math.Max(120, (int)Math.Round(150 * Math.Max(1f, DeviceDpi / 96f)));
-        var content = _textRow.Height + _callRow.Height + minimumGrid + _bodyLayout.Padding.Vertical;
-        var targetHeight = Math.Max(height, (int)Math.Ceiling(content));
-        var targetWidth = targetHeight > height ? Math.Max(1, width - SystemInformation.VerticalScrollBarWidth) : width;
-        if (_bodyLayout.Size != new Size(targetWidth, targetHeight))
-            _bodyLayout.Size = new Size(targetWidth, targetHeight);
     }
 
     private static IEnumerable<Control> Descendants(Control root)

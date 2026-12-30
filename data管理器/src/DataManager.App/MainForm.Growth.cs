@@ -44,7 +44,7 @@ public sealed partial class MainForm : IWorkspaceDraftParticipant
         _constantPanel.Visible = false; _grid.Visible = false; _businessEditor.Visible = false; _imageEditor.Visible = false;
         _entityList.Visible = true; _quickLookup.Visible = true;
         _engineOnlyWithCalls.Visible = false; _engineCancelScan.Visible = false;
-        _engineFilterHost.Visible = true; _engineFilterHost.Height = 32;
+        _engineFilterHost.Visible = true;
         _transformPanel.Visible = true; _transformPanel.BringToFront(); _engineSubTabs.SendToBack();
         if (string.IsNullOrWhiteSpace(_workspace.RootPath)) return;
         try
@@ -65,7 +65,9 @@ public sealed partial class MainForm : IWorkspaceDraftParticipant
             var draft = EnsureGrowthDraft();
             if (refreshReferences) draft.RefreshReferences();
             var text = _engineEntityFilter.Text.Trim();
-            var choices = draft.Slots.Select(slot => new TransformChoice(slot.Id, slot.Display))
+            string Name(int id, string fallback) => _engineAssignmentCatalog is { } catalog && catalog.ItemEffectNames.ContainsKey(id)
+                ? SelectorName(catalog, id) : string.IsNullOrWhiteSpace(fallback) ? "未命名（空槽）" : fallback;
+            var choices = draft.Slots.Select(slot => new TransformChoice(slot.Id, $"0x{slot.Id:X2}：{Name(slot.Id, slot.Name)}"))
                 .Where(choice => text.Length == 0 || choice.Display.Contains(text, StringComparison.OrdinalIgnoreCase) || choice.Id.ToString().Contains(text, StringComparison.OrdinalIgnoreCase)).ToArray();
             _suppressEngineSelection = true; _entityList.BeginUpdate();
             try
@@ -75,8 +77,8 @@ public sealed partial class MainForm : IWorkspaceDraftParticipant
                 if (index < 0 && choices.Length > 0) index = 0;
                 _entityList.SelectedIndex = index;
                 _selectedTransform = index >= 0 ? choices[index].Id : null;
-                _quickLookup.SetOptions(draft.Slots.Select(slot => new IdNameOption(slot.Id, slot.Name)));
-                if (_selectedTransform is { } selected) _quickLookup.SetBoundValue(selected.ToString());
+                _quickLookup.SetOptions(draft.Slots.Select(slot => new IdNameOption(slot.Id, Name(slot.Id, slot.Name))));
+                if (_selectedTransform is { } selected) SetEngineLookup(selected);
             }
             finally { _entityList.EndUpdate(); _suppressEngineSelection = false; }
             _transformPanel.Bind(draft, _selectedTransform);
@@ -93,7 +95,7 @@ public sealed partial class MainForm : IWorkspaceDraftParticipant
         _suppressEngineSelection = true;
         try { _entityList.SelectedIndex = index; }
         finally { _suppressEngineSelection = false; }
-        _transformPanel.Bind(EnsureGrowthDraft(), id); _quickLookup.SetBoundValue(id.ToString());
+        _transformPanel.Bind(EnsureGrowthDraft(), id); SetEngineLookup(id);
     }
 
     private void UpdateDedicatedConstants()

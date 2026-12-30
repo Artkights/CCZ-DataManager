@@ -31,6 +31,7 @@ public sealed partial class EngineEffectDetailPanel : UserControl
     private EngineEffectCallSite? _selectedCall;
     private EngineEffectCallScope _scope;
     private string? _pendingName;
+    internal string? DraftName(int id) => _row?.EffectId == id ? _pendingName : null;
     private byte? _pendingSuffix;
     private byte? _pendingItemSuffix;
     private string? _pendingDescription;
@@ -99,6 +100,7 @@ public sealed partial class EngineEffectDetailPanel : UserControl
     internal void BeginRename()
     {
         if (_row?.HasNameSlot != true) return;
+        EditorPages.SelectedIndex = 0;
         _nameEditor.Editor.Focus();
         _nameEditor.Editor.SelectAll();
     }
@@ -118,15 +120,17 @@ public sealed partial class EngineEffectDetailPanel : UserControl
     }
     internal Button WriteButtonForSmokeTest => _writeButton;
     internal Button RevertButtonForSmokeTest => _revertButton;
-    internal bool BodyVisibleForSmokeTest => _bodyLayout.Visible;
+    internal bool BodyVisibleForSmokeTest => EditorPages.Visible;
     internal Size BodySizeForSmokeTest => _bodyLayout.Size;
-    internal int TextRowHeightForSmokeTest => (int)_textRow.Height;
+    internal int TextRowHeightForSmokeTest => _textGrid.Height;
     internal int CallRowHeightForSmokeTest => (int)_callRow.Height;
-    internal int CallsSectionHeightForSmokeTest => _bodyLayout.GetControlFromPosition(0, 2)?.Height ?? -1;
-    internal int TextSectionHeightForSmokeTest => _bodyLayout.GetControlFromPosition(0, 0)?.Height ?? -1;
-    internal int CallSectionHeightForSmokeTest => _bodyLayout.GetControlFromPosition(0, 1)?.Height ?? -1;
+    internal int CallsSectionHeightForSmokeTest => _bodyLayout.GetControlFromPosition(0, 1)?.Height ?? -1;
+    internal int TextSectionHeightForSmokeTest => _textPage.Controls[0].Height;
+    internal int CallSectionHeightForSmokeTest => _bodyLayout.GetControlFromPosition(0, 0)?.Height ?? -1;
 
-    internal void SelectCallForSmokeTest(int index)
+    internal void SelectCallForSmokeTest(int index) => SelectEffectCall(index);
+
+    private void SelectEffectCall(int index)
     {
         if (index < 0 || index >= _callsGrid.Rows.Count) return;
         _callsTabs.SelectedTab = _effectCallsPage;
@@ -327,7 +331,7 @@ public sealed partial class EngineEffectDetailPanel : UserControl
             _bodyLayout.Visible = true;
             _emptyLabel.Visible = false;
             _baseTitle = $"{row.EffectId.ToString(CultureInfo.InvariantCulture)}：" +
-                         (string.IsNullOrWhiteSpace(row.Name) ? "未命名" : row.Name);
+                         (string.IsNullOrWhiteSpace(row.Name) ? $"未命名特效 {row.EffectId}" : row.Name);
             _suffixLabel.Text = row.SuffixByte is { } suffix
                 ? $"后缀 {EngineEffectSuffixLabels.Label(_report.EngineVersion, suffix)}" +
                   (EngineEffectSuffixLabels.Display(_report.EngineVersion, suffix) is { Length: > 0 } sample
@@ -356,6 +360,7 @@ public sealed partial class EngineEffectDetailPanel : UserControl
             _descriptionEditor.Editor.Select(0, 0);
 
             SetTextSectionEnabled(true);
+            _callsTabs.SelectedTab = _effectCallsPage;
             FillCalls(row);
             FillReferences(row);
             if (_callsGrid.Rows.Count > 0)
@@ -397,7 +402,11 @@ public sealed partial class EngineEffectDetailPanel : UserControl
                 _ => $"{value.ToString(CultureInfo.InvariantCulture)} 未验证"
             }));
         for (var value = 0; value <= 3; value++)
-            _stackingCombo.Items.Add(new StackingChoice(value, $"{value.ToString(CultureInfo.InvariantCulture)} {StackingText(value)}"));
+        {
+            var option = new StackingChoice(value, $"{value} {StackingText(value)}");
+            _stackingCombo.Items.Add(option);
+            QuickStacking.Items.Add(option);
+        }
     }
 
     /// <summary>The suffix selector differs per base; rebuild it whenever a scan report is bound.</summary>
@@ -467,7 +476,22 @@ public sealed partial class EngineEffectDetailPanel : UserControl
         _itemSuffixCombo.SelectedIndexChanged += (_, _) => CaptureItemSuffixPending();
         _entryCombo.SelectedIndexChanged += (_, _) => CaptureCallPending();
         _valueModeCombo.SelectedIndexChanged += (_, _) => CaptureCallPending();
-        _stackingCombo.SelectedIndexChanged += (_, _) => CaptureCallPending();
+        StackingSite.SelectedIndexChanged += (_, _) =>
+        {
+            if (_binding || StackingSite.SelectedIndex < 0 || _callsGrid.Rows.Count == 0) return;
+            SelectEffectCall(StackingSite.SelectedIndex);
+        };
+        QuickStacking.SelectedIndexChanged += (_, _) =>
+        {
+            if (!_binding && QuickStacking.Enabled && QuickStacking.SelectedIndex is >= 0 and <= 3)
+                _stackingCombo.SelectedIndex = QuickStacking.SelectedIndex;
+        };
+        _stackingCombo.SelectedIndexChanged += (_, _) =>
+        {
+            if (_binding) return;
+            CaptureCallPending();
+            SyncStacking();
+        };
         _itemIdCombo.SelectedIndexChanged += (_, _) => CaptureCallPending();
         _personalIdCombo.SelectedIndexChanged += (_, _) => CaptureCallPending();
         _callsGrid.SelectionChanged += (_, _) =>
@@ -539,6 +563,14 @@ public sealed partial class EngineEffectDetailPanel : UserControl
             gridRow.Tag = call;
             foreach (DataGridViewCell cell in gridRow.Cells) cell.ToolTipText = call.DisassemblyText;
         }
+        StackingSite.Items.Clear();
+        for (var i = 0; i < calls.Length; i++)
+        {
+            var call = calls[i];
+            var suffix = call.TableIndex is { } slot ? $" · 表项 {slot}" : "";
+            StackingSite.Items.Add($"调用点 {i + 1}/{calls.Length} · 0x{call.CallAddress:X8}{suffix}");
+        }
+        if (calls.Length == 0) StackingSite.Items.Add("无关联调用点");
         _effectCallsPage.Text = $"调用点（{calls.Length}）";
         _callsEmpty.Visible = calls.Length == 0;
         if (_callsEmpty.Visible) { _callsEmpty.Text = NoCallText(row); _callsEmpty.BringToFront(); }
@@ -561,13 +593,13 @@ public sealed partial class EngineEffectDetailPanel : UserControl
             lines.Add(AssignmentRowText(row));
         if (lines.Count > 0)
         {
-            lines.Add("运行期由通用分派链按分配数据执行，没有专属调用点；写入入口在“特效分配”页。");
+            lines.Add("运行期由通用分派链按分配数据执行，没有专属调用点；请在“兵种特效”或“个人特效”页分配。");
         }
         else if (SelectorsFor(row.EffectId) is { Count: > 0 } items)
         {
             var names = string.Join("、", items.Take(4).Select(item => $"{item.Id}:{item.Name}"));
-            lines.Add($"装备 selector 引用：物品 {names}" + (items.Count > 4 ? "…" : string.Empty));
-            lines.Add("物品行的特效号字段在运行期由通用分派执行；改 selector 请到“宝物特效”页。");
+            lines.Add($"宝物特效号引用：物品 {names}" + (items.Count > 4 ? "…" : string.Empty));
+            lines.Add("物品行的特效号字段在运行期由通用分派执行；更换特效号请到“宝物特效”页。");
         }
         else
         {
@@ -641,9 +673,9 @@ public sealed partial class EngineEffectDetailPanel : UserControl
             }
             _referenceSummary.Text = summary.Growth.Summary + Environment.NewLine +
                 $"人物槽引用 {summary.PersonAssignments.Count} 处（Effect.e5，行 ID = 人物 ID；只读）。" +
-                (row.AssignmentCovered
-                    ? Environment.NewLine + AssignmentRowText(row) + "（Ekd5.exe 静态分配表，可在“特效分配”页写）"
-                    : string.Empty);
+                (row.HasAssignmentRow
+                    ? Environment.NewLine + AssignmentRowText(row) + "（详见个人特效和兵种特效）"
+                    : Environment.NewLine + "静态分配表行未定位，保持只读。");
             foreach (var item in summary.PersonAssignments)
             {
                 var index = _referenceGrid.Rows.Add(
@@ -844,7 +876,7 @@ public sealed partial class EngineEffectDetailPanel : UserControl
             SetTextSectionEnabled(editable);
             _entryCombo.Enabled = effect;
             _valueModeCombo.Enabled = editable && !immutablePattern && call!.ValuePush.WritePlan.IsWritable;
-            _stackingCombo.Enabled = editable && !immutablePattern && call!.StackingPush.WritePlan.IsWritable;
+            _stackingCombo.Enabled = editable && !immutablePattern && call!.Pattern != EngineEffectCallPattern.TableDerived && call.StackingPush.WritePlan.IsWritable;
             _itemIdCombo.Enabled = editable && !immutablePattern && call!.ItemPush.WritePlan.IsWritable;
             _personalIdCombo.Enabled = editable && !immutablePattern && call!.PersonalPush.WritePlan.IsWritable;
             _writeCallButton.Enabled = unassigned;
@@ -858,6 +890,7 @@ public sealed partial class EngineEffectDetailPanel : UserControl
                 _entryCombo.SelectedIndex = -1;
                 _valueModeCombo.SelectedIndex = -1;
                 _stackingCombo.SelectedIndex = -1;
+                SyncStacking();
                 _itemIdCombo.SelectedIndex = -1;
                 _personalIdCombo.SelectedIndex = -1;
                 UpdateEvidence(null);
@@ -879,11 +912,45 @@ public sealed partial class EngineEffectDetailPanel : UserControl
             _functionEntryLabel.Text = call.FunctionEntry is { } entry ? $"0x{entry:X8}" : "—";
             SelectEntry(edit?.EntryTarget ?? call.EntryTarget);
             _valueModeCombo.SelectedIndex = edit?.ValueMode ?? call.ValueMode ?? -1;
-            _stackingCombo.SelectedIndex = edit?.StackingMode ?? call.StackingMode ?? -1;
+            var mode = edit?.StackingMode ?? call.StackingMode;
+            _stackingCombo.SelectedIndex = mode is >= 0 and <= 3 ? mode.Value : -1;
             EngineEffectChoiceCombo.Select(_itemIdCombo, edit?.ItemEffectId ?? call.ItemEffectId ?? 0);
             EngineEffectChoiceCombo.Select(_personalIdCombo, edit?.PersonalEffectId ?? call.PersonalEffectId ?? 0);
             UpdateEvidence(call);
             FillCallPaths(call);
+        }
+        finally { _binding = previous; }
+        SyncStacking();
+    }
+
+    private void SyncStacking()
+    {
+        var previous = _binding;
+        _binding = true;
+        try
+        {
+            var index = -1;
+            if (_selectedCall != null && _scope is EngineEffectCallScope.Effect or EngineEffectCallScope.Derived)
+                foreach (DataGridViewRow row in _callsGrid.Rows)
+                    if (row.Tag is EngineEffectCallSite site && site.Identity == _selectedCall.Identity)
+                    {
+                        index = row.Index;
+                        row.Cells[4].Value = StackingText(_stackingCombo.SelectedIndex < 0 ? site.StackingMode : _stackingCombo.SelectedIndex)
+                            + (_pendingCalls.GetValueOrDefault(site.Identity)?.StackingMode != null ? " *" : "");
+                        break;
+                    }
+            StackingSite.SelectedIndex = _callsGrid.Rows.Count == 0 && StackingSite.Items.Count > 0 ? 0 : index;
+            StackingSite.Enabled = _callsGrid.Rows.Count > 1 || index < 0 && _callsGrid.Rows.Count > 0;
+            QuickStacking.Enabled = index >= 0 && _stackingCombo.Enabled;
+            if (QuickStacking.Items.Count > 4) QuickStacking.Items.RemoveAt(4);
+            if (QuickStacking.Enabled && _stackingCombo.SelectedIndex >= 0)
+                QuickStacking.SelectedIndex = _stackingCombo.SelectedIndex;
+            else
+            {
+                QuickStacking.Items.Add(index < 0 ? "无对应调用" :
+                    StackingText(_selectedCall?.StackingMode) + (QuickStacking.Enabled ? "" : "（只读）"));
+                QuickStacking.SelectedIndex = 4;
+            }
         }
         finally { _binding = previous; }
     }
@@ -895,6 +962,10 @@ public sealed partial class EngineEffectDetailPanel : UserControl
         _itemSuffixCombo.Enabled = enabled && _row?.ItemSuffixByte != null &&
                                    ItemEffectSuffixService.IsWritable(_report?.EngineVersion);
         _descriptionEditor.Enabled = enabled && _row?.HasDescriptionSlot == true;
+        var showItemSuffix = _row?.ItemSuffixByte != null;
+        _itemSuffixCombo.Visible = showItemSuffix;
+        if (_textGrid.GetControlFromPosition(0, 2) is { } label) label.Visible = showItemSuffix;
+        _textGrid.RowStyles[2].Height = showItemSuffix ? Math.Max(36, Font.Height + 16) : 0;
     }
 
     private void UpdateEvidence(EngineEffectCallSite? call)
@@ -1137,7 +1208,7 @@ public sealed partial class EngineEffectDetailPanel : UserControl
         {
             var name = _pendingName ?? _row.Name;
             _baseTitle = $"{_row.EffectId.ToString(CultureInfo.InvariantCulture)}：" +
-                         (string.IsNullOrWhiteSpace(name) ? "未命名" : name);
+                         (string.IsNullOrWhiteSpace(name) ? $"未命名特效 {_row.EffectId}" : name);
         }
         _title.Text = (_baseTitle.Length == 0 ? "引擎扫描" : _baseTitle) + (pending ? " *" : string.Empty);
         _writeButton.Enabled = pending && _row != null;

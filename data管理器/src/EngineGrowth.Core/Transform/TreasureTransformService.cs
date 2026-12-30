@@ -114,7 +114,7 @@ public sealed class TreasureTransformService
                     value = extended ? Transform65(effect, value, level) : Transform64(effect, value);
                     source = "原版公式";
                 }
-                if (level >= 10 && coverage != 0xFE)
+                if (level >= Base.LegacyCoverageLevel && coverage != 0xFE)
                 {
                     value = coverage;
                     source = "覆盖表";
@@ -124,7 +124,7 @@ public sealed class TreasureTransformService
                 bool special = IsSpecial64(effect);
                 if (special)
                 {
-                    if (level >= 12 && coverage != 0xFE) { value = coverage; source = "覆盖表"; }
+                    if (level >= Base.LegacyCoverageLevel && coverage != 0xFE) { value = coverage; source = "覆盖表"; }
                 }
                 else if (effect == 0x1F)
                 {
@@ -137,7 +137,7 @@ public sealed class TreasureTransformService
                 {
                     value = Transform64(effect, value);
                     source = "原版公式";
-                    if (coverage != 0xFE) { value = coverage; source = "覆盖表"; }
+                    if (level >= Base.LegacyCoverageLevel && coverage != 0xFE) { value = coverage; source = "覆盖表"; }
                 }
                 break;
             case EngineVersion.V66:
